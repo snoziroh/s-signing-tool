@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32" width="64" height="32">
+  <!-- DigiCore brand mark: three skewed bars (Trust Blue, FPT Orange, Valid Green), per assets/digicore-design-system.html. -->
+  <g transform="translate(5 3) skewX(-8)">
+    <rect x="4" y="0" width="16" height="26" rx="5" fill="#3278b9"/>
+    <rect x="24" y="0" width="16" height="26" rx="5" fill="#e07a3d"/>
+    <rect x="44" y="0" width="16" height="26" rx="5" fill="#66a653"/>
+  </g>
+</svg>

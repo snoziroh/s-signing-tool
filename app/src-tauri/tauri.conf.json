@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Digicore Signing Tool",
+  "mainBinaryName": "Digicore Signing Tool",
+  "version": "0.1.0",
+  "identifier": "vn.digicore.signingtool",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Digicore Signing Tool",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 980,
+        "minHeight": 620,
+        "dragDropEnabled": true,
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlGRTNBQzdCREM2MDhERDAKUldUUWpXRGNlNnpqbng2RkU0b1RwQUR2RUoyV2krSlFxT3BWT1grTHNERkNFM0wxYnBNQldIQ3UK",
+      "endpoints": [],
+      "windows": { "installMode": "passive" }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": true,
+    "category": "Productivity",
+    "resources": {
+      "../../vendor/fpt-ca/fptca_v4.dll": "pkcs11/fptca_v4.dll"
+    },
+    "shortDescription": "Công cụ hỗ trợ ký số sử dụng USB Token",
+    "macOS": {
+      "hardenedRuntime": true,
+      "entitlements": "../../packaging/macos/Entitlements.plist",
+      "dmg": {
+        "background": "../../packaging/macos/dmg-background.tiff",
+        "windowSize": { "width": 660, "height": 420 },
+        "appPosition": { "x": 170, "y": 205 },
+        "applicationFolderPosition": { "x": 490, "y": 205 }
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
