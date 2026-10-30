@@ -16,6 +16,7 @@ const HELP: &str = "ESIGN (eSigner) Rust core.
 Usage:
   digicore-signing-tool esign capabilities
   digicore-signing-tool esign reader-list
+  digicore-signing-tool esign native-devices
   digicore-signing-tool esign module-list
   digicore-signing-tool esign token-list
   digicore-signing-tool esign cert-list
@@ -64,6 +65,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     let args = args.as_slice();
     match args.first().map(String::as_str) {
+        Some("native-devices") if args.len() == 1 => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&crate::token::native::discover_devices()?)?
+            )
+        }
         Some("reader-list") if args.len() == 1 => {
             println!("{}", serde_json::to_string_pretty(&reader::readers()?)?)
         }

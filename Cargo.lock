@@ -636,6 +636,7 @@ dependencies = [
  "base64",
  "chrono",
  "cryptoki",
+ "des",
  "flate2",
  "hayro",
  "hex",
