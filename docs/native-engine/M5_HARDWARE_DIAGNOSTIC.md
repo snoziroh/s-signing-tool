@@ -84,3 +84,15 @@ the five output lines, disconnect. Recovery: none required — the command is a 
 
 Approval for this one command is the only outstanding item that a human can unblock
 today. Everything else needs the vendor (see `M5_VENDOR_INTEGRATION_REQUIREMENTS.md`).
+
+## 8. Verified offline (approval gates only)
+
+Neither check touches the card; both were run and both exit before any PC/SC call.
+
+| Situation | Result |
+|---|---|
+| no flag | exit 2, "Refusing to run: this diagnostic is disabled by default." |
+| flag present, wrong phrase typed on stdin | exit 2, "Approval phrase did not match; nothing was sent." |
+
+Only a matching flag **and** the exact phrase reach the reader lookup, and even then a
+single `const` command is transmitted once.

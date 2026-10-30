@@ -104,9 +104,9 @@ errors) and the adapter against a `cfg(test)` software card.
 | `cargo test --offline --no-fail-fast` | 111 passed, 3 ignored, 3 failed |
 | library suite | 60 passed, 1 ignored (61 tests) |
 | `ctsign_contracts` | 13 passed |
-| `cargo check --manifest-path app/src-tauri/Cargo.toml` | passed (M4 state; unchanged by M5) |
-| `pnpm test` in `app` | passed 2 files / 6 tests (M4 state; unchanged by M5) |
-| packaging `node --test` | 6 passed (M4 state; unchanged by M5) |
+| `cargo check --manifest-path app/src-tauri/Cargo.toml` | passed (M5 rerun) |
+| `pnpm test` in `app` | passed, 2 files / 6 tests (M5 rerun) |
+| packaging `node --test scripts/prepare-token-bundle.test.mjs` | 6 passed (M5 rerun) |
 
 The three failures are `certstore::personal_store_enumerates_without_prompting` and the
 two `services` self-tests, all failing on `CertOpenSystemStoreW … Access is denied`
