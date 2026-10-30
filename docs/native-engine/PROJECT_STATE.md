@@ -41,3 +41,42 @@ Gate B remains BLOCKED. No token operation, authentication, PIN or signing occur
 The SCP01 engine never loads, derives or tries keys; credentials must be supplied by a
 future legitimate integration. The adapter refuses an unconfirmed AID, an unknown SM
 policy, an unverified layout and degenerate keys. See `M5_GATE_DECISION.md`.
+
+## M6 — 2026-10-30
+
+Baseline `0d48137` (M5 committed). Branch `feature/native-token-engine`.
+
+Integration and stabilisation milestone. New `src/token/provider/` gives three
+implementations of one `TokenProvider` contract over the already-verified backends
+(vendor PKCS#11, Windows store, native PC/SC), with certificate→key association, typed
+errors, session lifecycle and removal checks. The native implementation is
+discovery-only and refuses certificate access with a reason — no stub pretends otherwise.
+A capability registry (`registry.rs`) selects providers from verified states, not CA
+names, and the desktop exposes it through `provider_status`; the live classification of
+the FPT ePass2003Auto is `DEVICE_DETECTED` + `PROTOCOL_CANDIDATE` +
+`VENDOR_MIDDLEWARE_AVAILABLE` + `MIDDLEWARE_REQUIRED`, vendor fallback visible, never
+`NATIVE_CERTIFICATE_AVAILABLE`. A compiled `native-only` feature and
+`provider-status --native-only` refuse vendor fallback explicitly.
+
+**G4 is now PASS**: with explicit user approval, the reviewed diagnostic sent exactly one
+`00 CA 01 86 00` to the reference token, received `9000` with 32 bytes, `data[14]=0x84`,
+`data[16]=0x01`, printed no certificate data, and released the card with `LeaveCard`.
+Interpretation: the card does not report the SM_PLAIN condition, so a plain read path is
+not available; SCP01 credentials are required. **G5 and G6 remain BLOCKED**, Gate B remains
+BLOCKED, and no native certificate DER exists.
+
+Security: CTSIGN now refuses duplicate/missing/foreign Host, `Origin: null`, and requires
+`application/json` for signing; the web-supplied PIN is no longer used anywhere (the
+prompt warns and requires typing); the Windows store is enumerated read-only. Seven new
+security regression tests pass.
+
+Regression: **151 passed, 3 ignored, 0 failed** (two consecutive runs). The three M5
+failures were reproduced under the restricted token, traced to a read-write store open for
+a read-only operation, fixed with `CERT_STORE_READONLY_FLAG`, and the fixed binaries pass
+in the same restricted token. `cargo fmt`, `clippy --all-targets --all-features -D warnings`,
+release build, Tauri clippy, frontend typecheck/tests/build all pass.
+
+Packaging: two documented variants. The proprietary FPT DLL is no longer tracked in Git
+(local copy required only for an authorised compatibility bundle, and its redistribution
+is still unconfirmed). See `M6_GATE_DECISION.md` for gate-by-gate status and
+`M6_VENDOR_INTEGRATION_REQUEST.md` for the request that is prepared but not sent.

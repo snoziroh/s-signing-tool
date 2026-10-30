@@ -62,3 +62,48 @@ counters and licensing terms. Do not request PINs, private keys or secrets by me
 Until G5 exists, do not point the adapter at the token: it will refuse, by design, and
 attempting an unauthenticated read only risks a retry counter. Do not use OpenSC's
 built-in default keys and do not test keys from the vendor DLL.
+
+## M6 result and continuation
+
+G4 is now PASS (one approved `00 CA 01 86 00`, `9000`, 32 bytes, `0x84`/`0x01`, clean
+`LeaveCard` disconnect). The card does not report the plain-text policy condition, which
+confirms that the secure channel is required. Nothing else was sent.
+
+Immediate:
+
+1. Send `M6_VENDOR_INTEGRATION_REQUEST.md` (English + Vietnamese) through the official
+   FPT-CA / Feitian integration channel. Ask for: model/firmware identification, AID and
+   certificate layout, approved SCP01 provisioning, SM policy, read/sign API spec, retry
+   and recovery policy, distribution licence, and a non-production token via a
+   vendor-controlled channel. Do not request PINs, private keys or production keys.
+2. Keep the native-only diagnostic package out of general release until G6 and real
+   signing validation pass.
+
+When the vendor answers (G5):
+
+3. Fill `DeviceProfile` with the confirmed AID, SM policy and layout (never guessed).
+4. Obtain test credentials only through the approved provisioning mechanism; keep them
+   out of the repository, logs and documents.
+5. Authenticate, read one certificate, compare the DER fingerprint privately against the
+   vendor baseline, then archive only the fingerprint and the fact of the read (G6).
+6. Native signing is a separate authorisation: bind the approval to the exact digest,
+   verify with the certificate public key, then with an independent PDF validator. Never
+   reuse the vendor path's PIN handling.
+
+Hardware and release:
+
+7. Physical unplug/replug and busy/removal tests on the reference machine (M6 exercised
+   the software representation only).
+8. Clean-VM install of both variants; confirm the native-only package contains no vendor
+   middleware and that the compatibility package is only produced with an authorised DLL.
+9. Authenticode-sign installers and binaries; do not publish unsigned artifacts.
+10. Decide, explicitly, whether to rewrite Git history to remove the vendor DLL blob that
+    remains in the initial commit. M6 removed it from the current tree only.
+
+Follow-ups:
+
+11. CTSIGN vNext: per-origin registration and a short-lived local session token, keeping
+    the legacy read endpoints compatible; the current wildcard CORS is documented as not
+    being an authorization boundary.
+12. If the legacy temp-directory tests ever fail under a different temp policy, isolate
+    them with explicit per-test directories rather than serialising the suite.

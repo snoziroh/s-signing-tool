@@ -120,3 +120,59 @@ run. All M5 tests pass deterministically.
 
 Gate results: G1 PASS, G2 PASS, G3 PASS (emulator), G4/G5/G6 BLOCKED. Gate B remains
 BLOCKED; no native certificate DER exists. The hardware diagnostic was not executed.
+
+## M6 verification — 2026-10-30
+
+Branch `feature/native-token-engine`, baseline `0d48137`. M6 adds the provider
+abstraction, capability registry/selection, localhost hardening, the hardware diagnostic
+result and the packaging variants. No native certificate was read and no signing occurred
+on hardware.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `cargo clippy --offline --all-targets --all-features -- -D warnings` | passed, no warnings |
+| `cargo test --offline --all-targets --no-fail-fast` | **151 passed, 3 ignored, 0 failed** |
+| same command, second run | **151 passed, 3 ignored, 0 failed** |
+| `cargo test --offline --lib` | 90 passed, 1 ignored |
+| `cargo build --release --offline` | passed |
+| `cargo check --offline --manifest-path app/src-tauri/Cargo.toml` | passed |
+| `cargo clippy --offline --all-targets -- -D warnings` (app/src-tauri) | passed |
+| `pnpm typecheck` (app) | passed |
+| `pnpm test` (app) | 2 files, 6 tests passed |
+| `pnpm build` (app) | passed (production bundle) |
+| `node --test scripts/prepare-token-bundle.test.mjs` | 6 passed |
+| `provider-status` (live, product policy) | FPT ePass2003Auto: `DEVICE_DETECTED`, `PROTOCOL_CANDIDATE`, `VENDOR_MIDDLEWARE_AVAILABLE`, `MIDDLEWARE_REQUIRED`, selected vendor, `fallbackUsed: true` |
+| `provider-status --native-only` (live) | same states, `usable: []`, `selected: null`, explicit `policyRefusal` |
+| `m5_get_data_86 --i-approve-read-only-86` (approved once) | `9000`, 32 bytes, `data[14]=0x84`, `data[16]=0x01`, clean `LeaveCard` |
+
+### Regression failures
+
+The M5 three failures (`certstore::personal_store_enumerates_without_prompting`,
+`services::esign_service_starts_answers_and_stops`,
+`services::selftest_without_running_services_uses_temporary_instances`) were reproduced
+under the restricted token, traced to `CertOpenSystemStoreW` opening the store read-write
+for a read-only operation, and fixed with an explicit read-only `CertOpenStore`. The
+pre-fix binary fails under the same restricted token
+(`không mở được kho chứng thư: Access is denied. (os error 5)`); the rebuilt
+`certstore` (3/3) and `services` (6/6) binaries pass there. Full detail in
+`M6_REGRESSION_REPORT.md`. They are not skipped.
+
+### New suites
+
+* `token::provider::*` — 25 unit tests (contract, capabilities, refusals, policy matrix,
+  live classification, Windows store read-only discovery).
+* 5 further library tests: read-only store open, two page-PIN policy tests, and three
+  CTSIGN Host/Origin/media-type helper tests.
+* `tests/security_regression.rs` — 7 tests (Host/Origin/media type, approval binding,
+  no-APDU surface, native capability honesty, page PIN never a credential).
+
+### Gate results after M6
+
+G1 PASS, G2 PASS, G3 PASS (emulator), **G4 PASS** (approved single read-only command;
+the card does not report the SM_PLAIN condition, so the secure channel is required),
+G5 BLOCKED (no legitimate SCP01 credentials), G6 BLOCKED (no native DER). Gate B remains
+BLOCKED. M6-A/M6-B/M6-C/M6-D/M6-F PASS; M6-E PASS with the physical unplug/replug test
+recorded as not performed; M6-G and M6-H are decided in `M6_GATE_DECISION.md`.
+
+No native certificate read, authentication, PIN use or signing happened on hardware.
