@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { coalesceScans, scanning } from "../lib/scan";
-import { api, type CertList, type Preferences, type Services, type Settings, type ServiceName } from "../ipc/api";
+import { api, type CertList, type Preferences, type Services, type Settings, type ServiceName, type UnifiedStatus } from "../ipc/api";
 
 export const keys = {
   certs: ["certificates"] as const,
   tokens: ["token-devices"] as const,
+  providers: ["provider-status"] as const,
   services: ["services"] as const,
   settings: ["settings"] as const,
   prefs: ["preferences"] as const,
@@ -43,6 +44,20 @@ export function useCertificates() {
 /** USB tokens from the last scan; refreshed whenever a scan finishes. */
 export function useTokenDevices() {
   return useQuery({ queryKey: keys.tokens, queryFn: api.tokenDevices, staleTime: Infinity });
+}
+
+/**
+ * Provider and capability status. Discovery scans provider modules, so it is
+ * fetched when the certificates view opens and invalidated on every USB event and
+ * certificate scan instead of polling.
+ */
+export function useProviderStatus() {
+  return useQuery<UnifiedStatus>({
+    queryKey: keys.providers,
+    queryFn: api.providerStatus,
+    staleTime: 15_000,
+    refetchInterval: false,
+  });
 }
 
 export function useServices() {

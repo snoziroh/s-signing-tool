@@ -179,6 +179,86 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
             certificates: certs.certificates.slice(0, 2),
           },
         ];
+      case "provider_status":
+        return {
+          nativeOnly: false,
+          providers: [
+            {
+              provider: "native_pcsc",
+              available: true,
+              detail: "PC/SC: 2 card(s) present",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: false,
+                keyAssociation: false,
+                authentication: "none",
+                signing: "none",
+                sessionLifecycle: false,
+                removalDetection: true,
+              },
+            },
+            {
+              provider: "vendor_pkcs11",
+              available: true,
+              detail: "3 PKCS#11 module(s) discovered",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: true,
+                keyAssociation: true,
+                authentication: "app_pin",
+                signing: "raw_rsa_digest",
+                sessionLifecycle: true,
+                removalDetection: true,
+              },
+            },
+            {
+              provider: "windows_crypto",
+              available: true,
+              detail: "CurrentUser\\My enumerates read-only",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: true,
+                keyAssociation: true,
+                authentication: "os_prompt",
+                signing: "raw_rsa_digest",
+                sessionLifecycle: true,
+                removalDetection: false,
+              },
+            },
+          ],
+          readers: [
+            {
+              reader: "SecureMetric ST3Ace 0",
+              atrHex: "3B9F958131FE9F006646530510523971DF00001500006D",
+              family: null,
+              states: ["DEVICE_DETECTED", "VENDOR_MIDDLEWARE_AVAILABLE", "MIDDLEWARE_REQUIRED"],
+              nativeBlocker: "atr_not_matched",
+              nativeDetail: "ATR does not match a confirmed native device profile",
+              usable: ["vendor_pkcs11"],
+              selected: "vendor_pkcs11",
+              fallbackUsed: true,
+              policyRefusal: null,
+            },
+            {
+              reader: "FT ePass2003Auto 0",
+              atrHex: "3B9F958131FE9F006646530510523971DF00001500006D",
+              family: "Feitian ePass2003 / FTCOS (FPT-CA)",
+              states: [
+                "DEVICE_DETECTED",
+                "PROTOCOL_CANDIDATE",
+                "VENDOR_MIDDLEWARE_AVAILABLE",
+                "MIDDLEWARE_REQUIRED",
+              ],
+              nativeBlocker: "application_unconfirmed",
+              nativeDetail: "ATR matches the verified family, but the application profile and SCP01 credentials are unavailable",
+              usable: ["vendor_pkcs11"],
+              selected: "vendor_pkcs11",
+              fallbackUsed: true,
+              policyRefusal: null,
+            },
+          ],
+          errors: [],
+        };
       case "offline_status":
         return "Đã chọn XML. Ký XMLDSig tờ khai chưa được triển khai.";
       case "activity_list":

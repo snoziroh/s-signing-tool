@@ -12,9 +12,14 @@ use digicore_signing::{
         certificate,
         signing::{self, Source},
     },
-    esign::{discovery, online::Algorithm, pkcs11, reader},
+    esign::{online::Algorithm, reader},
     pdf, selftest,
     services::Status,
+    token::provider::{
+        TokenProvider,
+        registry::{self, SelectionPolicy},
+        vendor::VendorPkcs11Provider,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -204,29 +209,39 @@ fn scan_tokens(state: &AppState) {
     };
     let mut found = Vec::new();
     let mut devices = Vec::new();
-    if let Ok(list) = discovery::certificates() {
-        devices = list["tokens"].as_array().cloned().unwrap_or_default();
-        for cert in list["certificates"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-        {
-            let (Some(module), Some(slot), Some(id), Some(der)) = (
-                cert["module"].as_str(),
-                cert["slot"].as_u64(),
-                cert["id_hex"].as_str(),
-                cert["certificate_der_base64"].as_str(),
-            ) else {
-                continue;
-            };
-            if let (Ok(key_id), Ok(der)) = (pkcs11::decode_hex(id), STANDARD.decode(der)) {
-                found.push(TokenCert {
-                    module: PathBuf::from(module),
-                    slot,
-                    key_id,
-                    der,
-                });
+    let mut certificate_error = None;
+    // Discovery and enumeration go through the same provider contract the
+    // compatibility registry uses, so the desktop never has a second, divergent
+    // certificate path. Signing still uses the verified `pkcs11`/`Identity` code.
+    let provider = VendorPkcs11Provider::discovered();
+    match provider.discover() {
+        Ok(list) => {
+            for device in list {
+                let (Some(module), Some(slot)) = (device.module.clone(), device.slot) else {
+                    continue;
+                };
+                devices.push(device.metadata.clone());
+                match provider.certificates(&device.id) {
+                    Ok(certificates) => {
+                        for certificate in certificates {
+                            if let Some(key_id) = certificate.key_id {
+                                found.push(TokenCert {
+                                    module: module.clone(),
+                                    slot,
+                                    key_id,
+                                    der: certificate.der,
+                                });
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        certificate_error.get_or_insert_with(|| format!("{module:?}: {error}"));
+                    }
+                }
             }
+        }
+        Err(error) => {
+            certificate_error.get_or_insert_with(|| error.to_string());
         }
     }
     if let Ok(mut tokens) = state.tokens.lock() {
@@ -236,7 +251,10 @@ fn scan_tokens(state: &AppState) {
         *d = devices;
     }
     if let Ok(mut status) = state.reader_status.lock() {
-        *status = readers;
+        *status = match certificate_error {
+            Some(error) => format!("{readers} · Không đọc được chứng thư: {error}"),
+            None => readers,
+        };
     }
 }
 
@@ -889,4 +907,17 @@ pub fn token_devices(state: State<'_, AppState>) -> CmdResult<Vec<TokenDevice>> 
         });
     }
     Ok(out)
+}
+
+/// Live provider and capability state for the desktop UI.
+///
+/// Discovery only: no authentication, no APDU and no signing. The
+/// `DIGICORE_NATIVE_ONLY=1` feature flag switches to the diagnostic policy,
+/// which reports `policyRefusal` instead of falling back to vendor middleware.
+#[tauri::command]
+pub async fn provider_status(app: AppHandle) -> CmdResult<registry::UnifiedStatus> {
+    blocking(app, move |_state| {
+        Ok(registry::unified_status(SelectionPolicy::from_env()))
+    })
+    .await
 }

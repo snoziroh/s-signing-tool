@@ -3,11 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { BadgeCheck, ChevronDown, Copy, FileKey, Lock, Plus, RefreshCw, Usb } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, isTauri, type Certificate, type TokenDevice } from "../../ipc/api";
+import { api, isTauri, type CapabilityState, type Certificate, type DeviceAssessment, type ProviderKind, type TokenDevice } from "../../ipc/api";
 import { caBrand, caBrands, issuerLabel, supportLabel, tokenBrand, type Brand, type Support } from "../../lib/brands";
 import { useScan } from "../../lib/scan";
 import { shortName, useUsb, type Reader } from "../../lib/usb";
-import { keys, useCertificates, useTokenDevices } from "../../queries";
+import { keys, useCertificates, useProviderStatus, useTokenDevices } from "../../queries";
 import { useApp } from "../../stores/app";
 import { BrandMark, logo, WindowsIcon } from "../BrandMark";
 import { daysLeft, formatDate, validity } from "../CertCard";
@@ -163,6 +163,56 @@ function pinState(d: TokenDevice): { tone: Tone; text: string } | null {
   return null;
 }
 
+const providerLabel: Record<ProviderKind, string> = {
+  vendor_pkcs11: "Phần mềm của hãng (PKCS#11)",
+  native_pcsc: "Native PC/SC",
+  windows_crypto: "Kho chứng thư Windows",
+};
+
+/** Why native access is unavailable, in user language. `nativeDetail` stays in the tooltip. */
+const blockerText: Record<string, string> = {
+  application_unconfirmed: "Chưa xác nhận AID và chính sách bảo mật của thẻ với hãng",
+  credentials_unavailable: "Thiếu thông tin xác thực kênh bảo mật do hãng cung cấp",
+  secure_messaging_unknown: "Chưa xác nhận chế độ secure messaging",
+  layout_unverified: "Chưa xác nhận bố cục tệp chứng thư",
+  atr_not_matched: "ATR không khớp hồ sơ thiết bị đã xác minh",
+  unsupported_firmware: "Firmware chưa được hỗ trợ",
+  native_only_policy: "Chính sách chỉ native đang bật",
+};
+
+const stateLabel: Record<CapabilityState, string> = {
+  DEVICE_DETECTED: "Đã nhận qua PC/SC",
+  PROTOCOL_CANDIDATE: "Đúng họ giao thức",
+  NATIVE_PROTOCOL_CONFIRMED: "Đã xác nhận giao thức native",
+  NATIVE_CERTIFICATE_AVAILABLE: "Đọc chứng thư trực tiếp",
+  NATIVE_SIGNING_AVAILABLE: "Ký trực tiếp",
+  VENDOR_MIDDLEWARE_AVAILABLE: "Có phần mềm hãng",
+  MIDDLEWARE_REQUIRED: "Cần phần mềm hãng",
+  UNSUPPORTED_DEVICE: "Chưa hỗ trợ",
+};
+
+const stateTone = (state: CapabilityState): Tone => {
+  if (state === "NATIVE_CERTIFICATE_AVAILABLE" || state === "NATIVE_SIGNING_AVAILABLE") return "ok";
+  if (state === "NATIVE_PROTOCOL_CONFIRMED" || state === "PROTOCOL_CANDIDATE") return "info";
+  if (state === "UNSUPPORTED_DEVICE") return "fail";
+  if (state === "MIDDLEWARE_REQUIRED") return "warn";
+  if (state === "VENDOR_MIDDLEWARE_AVAILABLE") return "ok";
+  return "neutral";
+};
+
+/** Capability chips for one card. Only verified states are shown. */
+function CapabilityChips({ assessment }: { assessment: DeviceAssessment }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {assessment.states.map((state) => (
+        <StatusChip key={state} tone={stateTone(state)} title={assessment.nativeDetail}>
+          {stateLabel[state]}
+        </StatusChip>
+      ))}
+    </span>
+  );
+}
+
 /** Pair each readable token with the reader it sits in (by maker name, else in order). */
 function pairReaders(devices: TokenDevice[], readers: Reader[]) {
   const free = [...readers];
@@ -198,18 +248,47 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A plugged token nothing on this PC can read yet. */
-function UnreadPanel({ reader, busy, onRescan }: { reader: Reader; busy: boolean; onRescan: () => void }) {
+function UnreadPanel({
+  reader,
+  assessment,
+  busy,
+  onRescan,
+}: {
+  reader: Reader;
+  assessment?: DeviceAssessment;
+  busy: boolean;
+  onRescan: () => void;
+}) {
+  const blocker = assessment?.nativeBlocker ? blockerText[assessment.nativeBlocker] ?? assessment.nativeBlocker : null;
+  const viaVendor = assessment?.selected === "vendor_pkcs11";
   return (
     <Panel>
       <DeviceHead
         mark={<BrandMark brand={tokenBrand(undefined, reader.name)} fallback={Usb} size="lg" />}
         name={shortName(reader.name)}
-        meta={busy ? "Đang đọc chứng thư trên token…" : "Đã cắm nhưng chưa đọc được chứng thư"}
+        meta={
+          busy
+            ? "Đang đọc chứng thư trên token…"
+            : viaVendor
+              ? "Đã nhận thẻ · chứng thư chưa đọc được qua phần mềm của hãng"
+              : "Đã cắm nhưng chưa đọc được chứng thư"
+        }
         aside={busy ? <Spinner size="sm" /> : <StatusChip tone="warn">Chưa đọc được</StatusChip>}
       />
+      {assessment && (
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <CapabilityChips assessment={assessment} />
+        </div>
+      )}
       {!busy && (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-warning-soft/40 px-4 py-3 text-[13px]">
-          <span>Digicore Signing Tool tự tìm bộ kết nối có sẵn hoặc đi kèm ứng dụng, kể cả E-CA và CA2. Chưa đọc được chứng thư từ USB này; chưa thể kết luận máy thiếu phần mềm của hãng. Thử cắm lại USB hoặc bấm Tìm lại.</span>
+          <span className="min-w-0 flex-1">
+            {viaVendor
+              ? "Digicore Signing Tool đọc và ký qua phần mềm của hãng đã cài trên máy. "
+              : "Digicore Signing Tool tự tìm bộ kết nối có sẵn hoặc đi kèm ứng dụng, kể cả E-CA và CA2. "}
+            {blocker && `Chưa hỗ trợ đọc trực tiếp bằng native: ${blocker}. `}
+            Chưa thể kết luận máy thiếu phần mềm của hãng; thử cắm lại USB hoặc bấm Tìm lại.
+          </span>
           <Button size="sm" variant="secondary" onPress={onRescan}>
             <RefreshCw className="size-4" />
             Tìm lại
@@ -223,11 +302,13 @@ function UnreadPanel({ reader, busy, onRescan }: { reader: Reader; busy: boolean
 function TokenPanel({
   device,
   reader,
+  assessment,
   expanded,
   onToggle,
 }: {
   device: TokenDevice;
   reader?: Reader;
+  assessment?: DeviceAssessment;
   expanded: string | null;
   onToggle: (c: Certificate) => void;
 }) {
@@ -262,6 +343,19 @@ function TokenPanel({
         </Fact>
         <Fact label="Chứng thư">{device.certificates.length}</Fact>
       </dl>
+      {assessment && (
+        <div className="flex flex-col gap-2 px-4 pb-3">
+          <CapabilityChips assessment={assessment} />
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>Kết nối:</span>
+            <span className="font-medium text-foreground">
+              {assessment.selected ? providerLabel[assessment.selected] : "Chưa có"}
+            </span>
+            {assessment.fallbackUsed && <span>· native chưa hỗ trợ nên dùng phần mềm hãng</span>}
+            {assessment.policyRefusal && <span className="text-warning">· {assessment.policyRefusal}</span>}
+          </div>
+        </div>
+      )}
       {device.certificates.length ? (
         <div className="divide-y divide-separator">
           <TableHead />
@@ -272,6 +366,33 @@ function TokenPanel({
       ) : (
         <PanelNote>Token không có chứng thư.</PanelNote>
       )}
+    </Panel>
+  );
+}
+
+/** Live provider availability plus the always-on desktop agent. */
+function ProviderBar() {
+  const status = useProviderStatus();
+  const data = status.data;
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-[13px]">
+        <StatusChip tone="ok">Digicore Signing Tool đang chạy</StatusChip>
+        {(data?.providers ?? []).map((provider) => (
+          <StatusChip
+            key={provider.provider}
+            tone={provider.available ? "ok" : "warn"}
+            title={provider.detail}
+          >
+            {providerLabel[provider.provider]}: {provider.available ? "sẵn sàng" : "không khả dụng"}
+          </StatusChip>
+        ))}
+        {data?.nativeOnly && <StatusChip tone="info">Chế độ chỉ native (chẩn đoán)</StatusChip>}
+        {status.isError && <StatusChip tone="fail">Không đọc được trạng thái kết nối</StatusChip>}
+      </div>
+      {data?.errors.length ? (
+        <div className="px-4 py-2 text-xs text-warning">{data.errors.join(" · ")}</div>
+      ) : null}
     </Panel>
   );
 }
@@ -365,6 +486,8 @@ function CaDirectory({ inUse }: { inUse: Set<string> }) {
 export function CertificatesView() {
   const certs = useCertificates();
   const devices = useTokenDevices();
+  const status = useProviderStatus();
+  const assessments = new Map((status.data?.readers ?? []).map((assessment) => [assessment.reader, assessment]));
   const qc = useQueryClient();
   const app = useApp();
   const usb = useUsb();
@@ -377,7 +500,10 @@ export function CertificatesView() {
   const present = usb.readers.filter((r) => r.present);
   const { paired, unread } = pairReaders(devices.data ?? [], present);
   const plugged = Math.max(present.length, paired.length);
-  const rescan = () => certs.rescan.mutate();
+  const rescan = () => {
+    certs.rescan.mutate();
+    qc.invalidateQueries({ queryKey: keys.providers });
+  };
 
   const submit = async () => {
     try {
@@ -423,11 +549,13 @@ export function CertificatesView() {
         </div>
       )}
       <Section title="USB token">
+        <ProviderBar />
         {paired.map(({ device, reader }) => (
           <TokenPanel
             key={`${device.serial}:${device.slot}`}
             device={device}
             reader={reader}
+            assessment={reader ? assessments.get(reader.name) : undefined}
             expanded={expanded}
             onToggle={(c) => {
               setExpanded(expanded === `t:${c.id}` ? null : `t:${c.id}`);
@@ -436,7 +564,13 @@ export function CertificatesView() {
           />
         ))}
         {unread.map((r) => (
-          <UnreadPanel key={r.name} reader={r} busy={busy || devices.isFetching} onRescan={rescan} />
+          <UnreadPanel
+            key={r.name}
+            reader={r}
+            assessment={assessments.get(r.name)}
+            busy={busy || devices.isFetching}
+            onRescan={rescan}
+          />
         ))}
         {!plugged && (
           <Panel>

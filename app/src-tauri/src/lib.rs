@@ -126,6 +126,7 @@ pub fn run(initial_file: Option<String>) {
             commands::activity_list,
             commands::activity_clear,
             commands::token_devices,
+            commands::provider_status,
             bridge::esign_answer,
             bridge::esign_pending,
             usb::token_status,

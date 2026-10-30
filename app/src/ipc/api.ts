@@ -54,6 +54,59 @@ export interface TokenDevice {
   certificates: Certificate[];
 }
 
+export type CapabilityState =
+  | "DEVICE_DETECTED"
+  | "PROTOCOL_CANDIDATE"
+  | "NATIVE_PROTOCOL_CONFIRMED"
+  | "NATIVE_CERTIFICATE_AVAILABLE"
+  | "NATIVE_SIGNING_AVAILABLE"
+  | "VENDOR_MIDDLEWARE_AVAILABLE"
+  | "MIDDLEWARE_REQUIRED"
+  | "UNSUPPORTED_DEVICE";
+
+export type ProviderKind = "vendor_pkcs11" | "native_pcsc" | "windows_crypto";
+
+export interface ProviderCapabilities {
+  discovery: boolean;
+  certificateEnumeration: boolean;
+  keyAssociation: boolean;
+  authentication: "none" | "app_pin" | "os_prompt";
+  signing: "none" | "raw_rsa_digest";
+  sessionLifecycle: boolean;
+  removalDetection: boolean;
+}
+
+export interface ProviderAvailability {
+  provider: ProviderKind;
+  available: boolean;
+  detail: string;
+  capabilities: ProviderCapabilities;
+}
+
+/** One connected card as the capability registry classifies it. */
+export interface DeviceAssessment {
+  reader: string;
+  atrHex: string | null;
+  /** Known family, only when this build has evidence for the ATR. */
+  family: string | null;
+  states: CapabilityState[];
+  nativeBlocker: string | null;
+  nativeDetail: string;
+  /** Providers that may serve this device under the current policy. */
+  usable: ProviderKind[];
+  selected: ProviderKind | null;
+  /** True when the vendor middleware is used because native access is missing. */
+  fallbackUsed: boolean;
+  policyRefusal: string | null;
+}
+
+export interface UnifiedStatus {
+  nativeOnly: boolean;
+  providers: ProviderAvailability[];
+  readers: DeviceAssessment[];
+  errors: string[];
+}
+
 export interface SignatureTemplate {
   name: string;
   /** 0 image and text, 1 image only, 2 text only */
@@ -190,6 +243,7 @@ export const api = {
     invoke<string>("sample_sign", { module, text, certId, pin }),
   offlineStatus: (path: string) => invoke<string>("offline_status", { path }),
   tokenDevices: () => invoke<TokenDevice[]>("token_devices"),
+  providerStatus: () => invoke<UnifiedStatus>("provider_status"),
   activity: () => invoke<ActivityEntry[]>("activity_list"),
   clearActivity: () => invoke<void>("activity_clear"),
   esignPending: () => invoke<BrowserSignPrompt | null>("esign_pending"),

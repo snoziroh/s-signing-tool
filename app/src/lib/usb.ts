@@ -46,8 +46,12 @@ export function useUsbWatcher() {
             if (disposed) return;
             qc.setQueryData(keys.certs, d);
             qc.invalidateQueries({ queryKey: keys.tokens });
+            qc.invalidateQueries({ queryKey: keys.providers });
           }).catch(() => {
-            if (!disposed) toast.error("Chưa đọc được USB token", "Digicore Signing Tool chưa hoàn tất tự nhận; thử Tìm lại, chưa cần nhập PIN.");
+            if (!disposed) {
+              qc.invalidateQueries({ queryKey: keys.providers });
+              toast.error("Chưa đọc được USB token", "Digicore Signing Tool chưa hoàn tất tự nhận; thử Tìm lại, chưa cần nhập PIN.");
+            }
           });
         },
         2500,
@@ -67,6 +71,9 @@ export function useUsbWatcher() {
         }
       }
       refresh();
+      // Reader state changed: provider/capability chips must follow immediately,
+      // even before the slower certificate scan finishes.
+      qc.invalidateQueries({ queryKey: keys.providers });
       previous = readers;
       useUsb.getState().set(readers);
     };
