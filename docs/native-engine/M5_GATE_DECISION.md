@@ -53,8 +53,11 @@ to work around.
 ```
 cargo fmt --check                                   clean
 cargo clippy --all-targets --all-features           clean (no warnings)
-cargo test --no-fail-fast                           111 passed, 3 ignored, 3 failed
-  library (incl. SCP01 + adapter + transport)       60 passed, 1 ignored
+cargo test --offline --lib -- token::scp01          12 passed
+cargo test --offline --lib -- token::feitian         4 passed
+cargo test --offline --lib -- token::native_transport 7 passed
+cargo test --offline --no-fail-fast                 111 passed, 3 ignored, 3 failed
+  library (whole file)                              60 passed, 1 ignored
   ctsign_contracts                                  13 passed
   certstore / services                              3 failed — Windows certificate store
                                                     access denied by the session sandbox

@@ -48,7 +48,10 @@ authentication. See `M5_FEITIAN_ADAPTER.md`.
 ## 3. Results
 
 ```
-cargo test --offline --no-fail-fast
+cargo test --offline --lib -- token::scp01               12 passed
+cargo test --offline --lib -- token::feitian              4 passed
+cargo test --offline --lib -- token::native_transport     7 passed
+cargo test --offline --no-fail-fast  (whole workspace)
   lib                    61 tests → 60 passed, 1 ignored
   ctsign_contracts       13 passed
   other suites           9 / 2 / 4 / 12 / 5 passed, 1 ignored
@@ -59,6 +62,13 @@ cargo test --offline --no-fail-fast
 
 `cargo fmt --check` and `cargo clippy --offline --all-targets --all-features` are both
 clean (no warnings).
+
+The **23 M5 unit tests pass deterministically** in the filtered runs above. The library
+total varies between 57 and 60 passed across full runs because three legacy tests
+(`activity::records_newest_first_and_persists` and two `discovery::paths` tests) create
+files under the default temp/data directory and fail when the session sandbox denies
+those writes; they passed in one full run and failed in another. They do not touch M5
+code and are reported as environment-sensitive rather than as passes.
 
 ## 4. Which behaviours are proven, and which are not
 

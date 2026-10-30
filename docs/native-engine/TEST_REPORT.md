@@ -101,8 +101,8 @@ errors) and the adapter against a `cfg(test)` software card.
 |---|---|
 | `cargo fmt --check` | passed |
 | `cargo clippy --offline --all-targets --all-features` | passed, no warnings |
-| `cargo test --offline --no-fail-fast` | 111 passed, 3 ignored, 3 failed |
-| library suite | 60 passed, 1 ignored (61 tests) |
+| `cargo test --offline --no-fail-fast` | 111 passed, 3 ignored, 3 failed (whole workspace) |
+| M5 modules (filtered) | 12 SCP01 + 4 adapter + 7 transport = **23 passed, deterministic** |
 | `ctsign_contracts` | 13 passed |
 | `cargo check --manifest-path app/src-tauri/Cargo.toml` | passed (M5 rerun) |
 | `pnpm test` in `app` | passed, 2 files / 6 tests (M5 rerun) |
@@ -112,6 +112,11 @@ The three failures are `certstore::personal_store_enumerates_without_prompting` 
 two `services` self-tests, all failing on `CertOpenSystemStoreW … Access is denied`
 because this session's sandbox denies HKCU registry writes. They are FAIL (environment),
 occur in code M5 did not modify, and are not counted as passes.
+
+Separately, three legacy tests (`activity::records_newest_first_and_persists`, two
+`discovery::paths` tests) create files under the default temp/data directory and are
+environment-sensitive: they passed in one full run and failed in a later library-only
+run. All M5 tests pass deterministically.
 
 Gate results: G1 PASS, G2 PASS, G3 PASS (emulator), G4/G5/G6 BLOCKED. Gate B remains
 BLOCKED; no native certificate DER exists. The hardware diagnostic was not executed.
