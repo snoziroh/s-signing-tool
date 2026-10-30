@@ -49,7 +49,8 @@ export function BrowserSignDialog() {
 
   if (!prompt) return null;
   const cert = prompt.certificates.find((c) => c.id === certId);
-  const needsPin = !!cert?.needsPin && !prompt.pinProvided;
+  // A PIN sent by the page is never used, so the user always has to type it.
+  const needsPin = !!cert?.needsPin;
 
   const answer = (sign: boolean) => {
     setBusy(true);
@@ -128,6 +129,11 @@ export function BrowserSignDialog() {
               <dd>{formatDate(cert.validTo)}</dd>
             </dl>
           )
+        )}
+        {prompt.pinProvided && (
+          <p className="rounded-lg bg-warning-soft/60 px-3 py-2 text-xs text-warning">
+            Trang web đã gửi kèm mã PIN. Digicore không dùng mã PIN do trang gửi — hãy tự nhập mã PIN bên dưới.
+          </p>
         )}
         {needsPin && <SecretInput label="Mã PIN token" value={pin} onChange={setPin} showLabel="Hiện mã PIN" hideLabel="Ẩn mã PIN" autoFocus />}
         <p className="text-xs text-muted">

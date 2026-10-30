@@ -2,7 +2,8 @@
 // CER_001 / ONLINE_XML_CER_001 / ONLINE_SUBMIT_SIGNING_001 request to
 // `BrowserSigning`, which shows a prompt in the app window ("esign-sign-request")
 // and waits for `esign_answer`: the certificate the user chose and, for a
-// token, the PIN. Nothing is signed without that answer. The PIN is used for
+// token, the PIN typed in the app. Nothing is signed without that answer. A PIN
+// sent by the page is displayed as a warning and never used. The PIN is used for
 // this request's login only and is never logged or returned to the page.
 use crate::{AppState, commands};
 use digicore_signing::esign::bridge::{Backend, Key, KeyRequest, Zeroizing};
@@ -37,7 +38,7 @@ pub struct Prompt {
     sha1: bool,
     serials: Vec<String>,
     tin: Option<String>,
-    /// The page sent a PIN_CODE; the user may leave the PIN field empty.
+    /// The page sent a PIN_CODE. It is never used; the user must type the PIN.
     pin_provided: bool,
     fingerprint: Option<String>,
     certificates: Vec<commands::CertDto>,
@@ -128,7 +129,7 @@ impl Backend for BrowserSigning {
                 sha1: request.uses_sha1(),
                 serials: request.serials.clone(),
                 tin: request.tin.clone(),
-                pin_provided: request.pin.is_some(),
+                pin_provided: request.page_pin_present,
                 fingerprint: None,
                 certificates: certificates.clone(),
                 timeout_secs: WAIT.as_secs(),
@@ -142,7 +143,9 @@ impl Backend for BrowserSigning {
             return Err("Chứng thư đã chọn không thuộc danh sách được phép".into());
         }
         let _identity_scope = state.signing.request_scope(&cert_id)?;
-        let pin = answer.pin.or_else(|| request.pin.clone());
+        // Only the PIN typed in this window is used. A PIN the page sent is
+        // ignored: the prompt told the user to type it here.
+        let pin = answer.pin;
         commands::ensure_loaded(&state, &cert_id, pin.as_ref().map(|p| p.as_str()))?;
         drop(pin);
         state
