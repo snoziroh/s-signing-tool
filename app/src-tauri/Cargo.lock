@@ -1179,6 +1179,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "cryptoki",
+ "des",
  "flate2",
  "hex",
  "image",
