@@ -10,11 +10,16 @@
 //! policy. It does **not** grant permission to read certificates and does not
 //! prove that secure-channel credentials are unnecessary.
 //!
+//! Exactly one ePass2003 reader must be present: an ambiguous match is refused
+//! rather than guessed. Response contents are never printed (only status word,
+//! length and the two policy bytes), and the card is released with `LeaveCard`
+//! so the default `Drop` reset cannot occur.
+//!
 //! Usage (requires explicit approval every time):
 //!   cargo run --example m5_get_data_86 -- --i-approve-read-only-86
 //!
 //! Exit codes: 0 sent and interpreted, 2 not approved, 1 transport error.
-use pcsc::{Context, Protocols, ReaderState, Scope, ShareMode, State};
+use pcsc::{Context, Disposition, Protocols, ReaderState, Scope, ShareMode, State};
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -69,10 +74,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let target = states
         .iter()
-        .find(|state| {
+        .filter(|state| {
             state.name().to_string_lossy().contains(READER_MATCH)
                 && state.event_state().contains(State::PRESENT)
         })
+        .collect::<Vec<_>>();
+    // More than one matching reader means the operator's approved target is
+    // ambiguous: refuse instead of guessing which card receives the command.
+    if target.len() > 1 {
+        return Err(format!(
+            "{} readers match '{READER_MATCH}'; remove the ambiguity and re-run",
+            target.len()
+        )
+        .into());
+    }
+    let target = target
+        .first()
+        .copied()
         .ok_or("the verified ePass2003 reader is not present")?;
     let reader_name = target.name().to_string_lossy().into_owned();
     println!("Reader  : {reader_name}");
@@ -87,7 +105,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let data = &received[..split];
     let sw = u16::from_be_bytes([received[split], received[split + 1]]);
     println!("Status  : {sw:04X}");
-    println!("Data    : {} bytes", data.len());
+    println!("Data    : {} bytes (contents are not printed)", data.len());
     if data.len() > 16 {
         println!("Byte 14 : {:02X}", data[14]);
         println!("Byte 16 : {:02X}", data[16]);
@@ -108,8 +126,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         println!("Response too short to carry the policy indicator; nothing inferred.");
     }
-    // Explicit teardown; no second command is ever sent.
-    drop(card);
+    // Explicit, checked teardown with LeaveCard: `Drop` would reset the card.
+    // No second command is ever sent.
+    if let Err((_card, error)) = card.disconnect(Disposition::LeaveCard) {
+        return Err(format!("card disconnect failed: {error}").into());
+    }
     drop(context);
+    println!("Disconnected cleanly (card left as found); no other command was sent.");
     Ok(())
 }
