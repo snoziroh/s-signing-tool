@@ -3,6 +3,7 @@ use digicore_signing::{
     ctsign::signing::SigningState,
     selftest::{self, Outcome},
     services::{CtsignService, EsignService},
+    token::provider::registry::{self, SelectionPolicy},
 };
 
 const HELP: &str = "Digicore Signing Tool — ESIGN + CTSIGN trong một ứng dụng Rust.
@@ -14,8 +15,12 @@ Cách dùng:
   digicore-signing-tool config               In đường dẫn và nội dung cấu hình
   digicore-signing-tool esign ...            Công cụ dòng lệnh ESIGN (xem `digicore-signing-tool esign --help`)
   digicore-signing-tool ctsign --headless    Chỉ chạy API CTSIGN (CTSIGN_PORT ghi đè cổng)
+  digicore-signing-tool provider-status [--native-only]
+                                 In trạng thái nhà cung cấp và khả năng của thiết bị.
+                                 --native-only bật chẩn đoán chỉ native (không fallback).
 
-Biến môi trường: DIGICORE_SIGNING_TOOL_CONFIG đặt đường dẫn tệp cấu hình.";
+Biến môi trường: DIGICORE_SIGNING_TOOL_CONFIG đặt đường dẫn tệp cấu hình.
+                 DIGICORE_NATIVE_ONLY=1 bật chính sách chỉ native (không fallback).";
 
 fn serve(args: &[String]) -> Result<(), String> {
     let path = config::default_path();
@@ -109,6 +114,20 @@ fn ctsign_headless() -> Result<(), String> {
     Ok(())
 }
 
+fn provider_status(native_only: bool) -> Result<(), String> {
+    let policy = if native_only {
+        SelectionPolicy::native_only()
+    } else {
+        SelectionPolicy::from_env()
+    };
+    let status = registry::unified_status(policy);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -129,6 +148,17 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Some("esign") => cli_esign::run(&args[1..]).map_err(|e| e.to_string()),
+        Some("provider-status") => {
+            let native_only = args[1..].iter().any(|arg| arg == "--native-only");
+            let unknown: Vec<_> = args[1..]
+                .iter()
+                .filter(|arg| arg.as_str() != "--native-only")
+                .collect();
+            if !unknown.is_empty() {
+                return Err(format!("Tùy chọn không hợp lệ: {}", unknown[0]));
+            }
+            provider_status(native_only)
+        }
         // Spawned by token discovery (see esign::discovery::probe).
         Some("probe-token" | "probe-cert") => cli_esign::run(&args).map_err(|e| e.to_string()),
         Some("ctsign") if args.get(1).map(String::as_str) == Some("--headless") => {

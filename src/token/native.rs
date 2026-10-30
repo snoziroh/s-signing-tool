@@ -15,7 +15,7 @@ pub struct Device {
 }
 
 // OpenSC's public ePass2003 ATR mask, used for classification only.
-fn epass_candidate(atr: &[u8]) -> bool {
+pub(crate) fn epass_atr_candidate(atr: &[u8]) -> bool {
     const VALUE: [u8; 23] = [
         0x3b, 0x9f, 0x95, 0x81, 0x31, 0xfe, 0x9f, 0, 0x66, 0x46, 0x53, 5, 0, 0, 0, 0x71, 0xdf, 0,
         0, 0, 0, 0, 0,
@@ -65,7 +65,7 @@ pub fn discover_devices() -> Result<Vec<Device>, Error> {
                 Err(error) => connection_error = Some(error.to_string()),
             }
         }
-        let candidate = epass_candidate(&atr).then_some("FTCOS/ePass2003 ATR candidate");
+        let candidate = epass_atr_candidate(&atr).then_some("FTCOS/ePass2003 ATR candidate");
         devices.push(Device {
             reader: name.to_string_lossy().into_owned(),
             card_present: present,
@@ -89,10 +89,10 @@ mod tests {
     #[test]
     fn atr_is_only_a_masked_candidate() {
         let atr = hex::decode("3B9F958131FE9F006646530510523971DF00001500006D").unwrap();
-        assert!(epass_candidate(&atr));
-        assert!(!epass_candidate(&atr[..22]));
+        assert!(epass_atr_candidate(&atr));
+        assert!(!epass_atr_candidate(&atr[..22]));
         let mut other = atr;
         other[10] ^= 1;
-        assert!(!epass_candidate(&other));
+        assert!(!epass_atr_candidate(&other));
     }
 }

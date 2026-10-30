@@ -31,6 +31,18 @@ pub fn tokens() -> Value {
     json!({"tokens": tokens, "module_errors": errors})
 }
 
+/// Token inventory of one module, through the same isolated probe as `tokens`.
+/// The provider layer uses this so one slow or broken middleware cannot block
+/// discovery of the others.
+pub fn tokens_for(module: &Path) -> Result<Value, Box<dyn Error>> {
+    probe(module, "probe-token", None)
+}
+
+/// Certificate inventory of one token slot, through the isolated probe.
+pub fn certificates_for(module: &Path, slot: u64) -> Result<Value, Box<dyn Error>> {
+    probe(module, "probe-cert", Some(slot))
+}
+
 pub fn certificates() -> Result<Value, Box<dyn Error>> {
     let list = tokens();
     let tokens = list["tokens"].as_array().ok_or("invalid token list")?;

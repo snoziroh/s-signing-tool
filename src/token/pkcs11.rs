@@ -349,6 +349,18 @@ pub fn certificate_by_id(ctx: &Pkcs11, slot_id: u64, id: &[u8]) -> Result<Vec<u8
     Err("certificate DER is unavailable".into())
 }
 
+/// Whether a private-key object with this CKA_ID is visible without logging in.
+/// Most tokens hide `CKA_PRIVATE` objects until login, so `false` means "not
+/// observed", never "the key does not exist". Signing re-checks after login.
+pub fn private_key_visible(ctx: &Pkcs11, slot_id: u64, id: &[u8]) -> Result<bool> {
+    let session = ctx.open_ro_session(find_slot(ctx, slot_id)?)?;
+    let keys = session.find_objects(&[
+        Attribute::Class(ObjectClass::PRIVATE_KEY),
+        Attribute::Id(id.to_vec()),
+    ])?;
+    Ok(keys.len() == 1)
+}
+
 // Signs the supplied bytes once. This is RSA/SHA-256, not an XMLDSig or PDF container.
 // Keep this API off browser transports until certificate policy and user consent exist.
 pub fn sign(ctx: &Pkcs11, slot_id: u64, id: &[u8], pin: AuthPin, data: &[u8]) -> Result<Vec<u8>> {

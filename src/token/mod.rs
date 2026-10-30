@@ -1,4 +1,4 @@
-﻿mod context;
+mod context;
 mod loader;
 
 pub mod discovery;
@@ -15,4 +15,5 @@ pub use context::context;
 pub mod feitian;
 pub mod native_certificate;
 pub mod native_transport;
+pub mod provider;
 pub mod scp01;
