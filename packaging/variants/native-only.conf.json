@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Digicore Signing Tool Native Diagnostic",
+  "mainBinaryName": "Digicore Signing Tool Native Diagnostic",
+  "identifier": "vn.digicore.signingtool.native",
+  "bundle": {
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
+    "resources": {},
+    "shortDescription": "Native PC/SC capability diagnostic — no vendor middleware"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}

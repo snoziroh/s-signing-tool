@@ -21,6 +21,14 @@
 # Analysis material of third-party apps must never be committed
 /evidence/
 
+# Proprietary vendor middleware: never committed. A local copy is required only
+# for the compatibility bundle, and only where redistribution is authorised.
+/vendor/**/*.dll
+/vendor/**/*.exe
+/vendor/**/*.sys
+/vendor/**/*.inf
+/vendor/**/*.cat
+
 # Logs
 *.log
 

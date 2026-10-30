@@ -1,0 +1,153 @@
+# Build one documented packaging variant and verify what it ships.
+#
+#   compatibility  - the product build. Optionally bundles the FPT PKCS#11 module
+#                    from vendor/fpt-ca only when the local file matches the
+#                    recorded hash and the operator may redistribute it.
+#   native-only    - the diagnostic build. No vendor resources at all, distinct
+#                    product name/identifier, updater disabled, native-only
+#                    provider policy compiled in.
+#
+# Usage (from the repository root):
+#   pwsh -File scripts/build-variant.ps1 -Variant native-only
+#   pwsh -File scripts/build-variant.ps1 -Variant compatibility
+[CmdletBinding()]
+param(
+  [ValidateSet('compatibility', 'native-only')]
+  [string]$Variant = 'compatibility',
+  [switch]$SkipFrontend,
+  [switch]$SkipBundle
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$app = Join-Path $root 'app'
+$started = Get-Date
+$vendorDll = Join-Path $root 'vendor/fpt-ca/fptca_v4.dll'
+$provenance = Join-Path $root 'vendor/fpt-ca/PROVENANCE.md'
+$expectedVendorHash = 'd5fbf36d2a586fbcd2df69c10183f9e15c82801cc5ced5d8f35e017f7579188e'
+
+function Get-Sha256([string]$Path) {
+  (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+}
+
+# Native programs write progress to stderr; with ErrorActionPreference=Stop,
+# PowerShell would turn that into a terminating error before the exit code is read.
+function Invoke-Native {
+  param([scriptblock]$Command, [string]$What)
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { & $Command } finally { $ErrorActionPreference = $previous }
+  if ($LASTEXITCODE -ne 0) { throw "$What failed (exit $LASTEXITCODE)" }
+}
+
+function Invoke-Build {
+  param([string[]]$TauriArgs)
+  Push-Location $app
+  try {
+    if (-not $SkipFrontend) {
+      Invoke-Native { pnpm build } 'frontend build'
+    }
+    $arguments = @('exec', 'tauri', 'build') + $TauriArgs
+    Invoke-Native { pnpm @arguments } "tauri build (pnpm $($arguments -join ' '))"
+  } finally {
+    Pop-Location
+  }
+}
+
+function Assert-Config([string]$Config, [string]$ExpectedIdentifier) {
+  $json = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
+  if ($json.identifier -ne $ExpectedIdentifier) {
+    throw "variant identity mismatch: $Config has identifier '$($json.identifier)', expected '$ExpectedIdentifier'"
+  }
+  $resources = $json.bundle.resources
+  if ($null -ne $resources -and @($resources.PSObject.Properties).Count -gt 0) {
+    throw "native-only config must not declare bundle resources: $Config"
+  }
+}
+
+function Find-Installer {
+  $bundle = Join-Path $app 'src-tauri/target/release/bundle/nsis'
+  if (-not (Test-Path -LiteralPath $bundle)) { return @() }
+  # Other variants may have left installers here; only this run's output counts.
+  @(Get-ChildItem -LiteralPath $bundle -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTime -ge $started })
+}
+
+function Find-NsisScript {
+  $release = Join-Path $app 'src-tauri/target/release'
+  if (-not (Test-Path -LiteralPath $release)) { return @() }
+  @(Get-ChildItem -LiteralPath $release -Recurse -Filter 'installer.nsi' -File -ErrorAction SilentlyContinue)
+}
+
+function Assert-InstallerContents([string]$Variant) {
+  $scripts = Find-NsisScript
+  if (-not $scripts) {
+    Write-Warning 'installer.nsi was not found; resource verification relies on the config check only.'
+    return
+  }
+  $matches = @(Select-String -Path $scripts.FullName -Pattern 'pkcs11|fptca' -ErrorAction SilentlyContinue)
+  if ($Variant -eq 'native-only' -and $matches.Count -gt 0) {
+    throw "native-only installer references vendor middleware: $($matches[0].Line)"
+  }
+  if ($Variant -eq 'compatibility' -and $matches.Count -eq 0) {
+    Write-Warning 'compatibility installer does not contain the vendor module (no authorised DLL was bundled).'
+  }
+}
+
+if ($Variant -eq 'compatibility') {
+  if (-not (Test-Path -LiteralPath $vendorDll)) {
+    throw "The compatibility build needs $vendorDll. Place the vendor module there only if its licence permits redistribution; otherwise ship the base build and let users install the vendor middleware themselves."
+  }
+  $actual = Get-Sha256 $vendorDll
+  if ($actual -ne $expectedVendorHash) {
+    throw "vendor module hash mismatch: $actual (PROVENANCE: $expectedVendorHash)"
+  }
+  $provenanceText = Get-Content -LiteralPath $provenance -Raw
+  if ($provenanceText -notmatch [regex]::Escape($expectedVendorHash)) {
+    throw 'PROVENANCE.md does not record the bundled vendor hash'
+  }
+  $config = Join-Path $root 'packaging/variants/compatibility-vendor.conf.json'
+  Write-Host "Building compatibility variant with $vendorDll ($actual)"
+  $tauriArgs = @('--config', $config, '--bundles', 'nsis')
+  if ($SkipBundle) { $tauriArgs = @('--config', $config, '--no-bundle') }
+  Invoke-Build $tauriArgs
+} else {
+  $config = Join-Path $root 'packaging/variants/native-only.conf.json'
+  Assert-Config -Config $config -ExpectedIdentifier 'vn.digicore.signingtool.native'
+  $base = Get-Content -LiteralPath (Join-Path $app 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json
+  if ($null -ne $base.bundle.resources -and @($base.bundle.resources.PSObject.Properties).Count -gt 0) {
+    throw 'tauri.conf.json declares bundle resources; the native-only variant would inherit them'
+  }
+  Write-Host 'Building native-only diagnostic variant (no vendor resources, updater disabled)'
+  $tauriArgs = @('--config', $config, '--features', 'native-only', '--bundles', 'nsis')
+  if ($SkipBundle) { $tauriArgs = @('--config', $config, '--features', 'native-only', '--no-bundle') }
+  Invoke-Build $tauriArgs
+}
+
+Assert-InstallerContents $Variant
+if ($SkipBundle) {
+  Write-Host "Build completed without bundling (-SkipBundle); installer checks skipped."
+  exit 0
+}
+$installers = Find-Installer
+if (-not $installers) {
+  throw "no NSIS installer was produced under app/src-tauri/target/release/bundle/nsis"
+}
+foreach ($installer in $installers) {
+  $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
+  $hash = Get-Sha256 $installer.FullName
+  Write-Host ("INSTALLER {0}`n  sha256={1}`n  signature={2}" -f $installer.FullName, $hash, $signature.Status)
+  if ($signature.Status -ne 'Valid') {
+    Write-Warning 'Installer is not Authenticode-signed; do not publish it as a release artifact.'
+  }
+}
+$exe = Join-Path $app 'src-tauri/target/release'
+$pkcs11 = Join-Path $exe 'pkcs11'
+if ($Variant -eq 'native-only' -and (Test-Path -LiteralPath $pkcs11)) {
+  $stamp = (Get-Item -LiteralPath $pkcs11).LastWriteTime
+  if ($stamp -ge $started) {
+    throw "native-only output created a pkcs11 resource directory: $pkcs11 ($stamp)"
+  }
+  Write-Warning "stale pkcs11 directory from an earlier compatibility build (not produced by this run): $pkcs11 ($stamp)"
+}
+Write-Host "Variant $Variant verified."

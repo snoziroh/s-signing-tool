@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../../vendor/fpt-ca/fptca_v4.dll": "pkcs11/fptca_v4.dll"
+    }
+  }
+}

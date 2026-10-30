@@ -40,9 +40,6 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "Productivity",
-    "resources": {
-      "../../vendor/fpt-ca/fptca_v4.dll": "pkcs11/fptca_v4.dll"
-    },
     "shortDescription": "Công cụ hỗ trợ ký số sử dụng USB Token",
     "macOS": {
       "hardenedRuntime": true,

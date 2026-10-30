@@ -7,6 +7,8 @@ edition = "2024"
 [features]
 # Explicit QA build only: synthetic identity, no personal-store/vendor scanning.
 test-fixtures = []
+# Native-only diagnostic build: no vendor fallback in provider selection.
+native-only = ["digicore_signing/native-only"]
 
 [lib]
 name = "digicore_signing_tool_app_lib"
