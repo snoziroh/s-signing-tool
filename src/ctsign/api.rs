@@ -22,7 +22,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 pub const ADDRESS: &str = "127.0.0.1:32001";
 
-pub fn router(state: SigningState) -> Router {
+pub fn router(state: SigningState, port: u16) -> Router {
     Router::new()
         .fallback(any(dispatch))
         .with_state(state)
@@ -52,6 +52,39 @@ pub fn router(state: SigningState) -> Router {
             },
         ))
         .layer(middleware::from_fn(record_call))
+        // Origin stays open for the legacy invoice portals, so the local API is
+        // guarded against DNS rebinding instead: a browser reaches this server by
+        // 127.0.0.1/localhost, whereas a rebound attacker domain still sends its own
+        // name in Host. Foreign hosts are rejected before any routing or approval.
+        // Requests without a Host header are refused too; every HTTP/1.1 client,
+        // including the legacy portals, sends one.
+        .layer(middleware::from_fn(
+            move |request: Request, next: middleware::Next| async move {
+                let host = request
+                    .headers()
+                    .get(header::HOST)
+                    .and_then(|value| value.to_str().ok());
+                if is_local_host(host, port) {
+                    next.run(request).await
+                } else {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({"status": 403, "message": "Host không được phép"})),
+                    )
+                        .into_response()
+                }
+            },
+        ))
+}
+
+/// Accepts only the loopback names of this listener's port. Host names are
+/// case-insensitive and may carry the port the client connected to.
+fn is_local_host(value: Option<&str>, port: u16) -> bool {
+    let Some(value) = value else { return false };
+    let value = value.trim();
+    ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .any(|host| value.eq_ignore_ascii_case(&format!("{host}:{port}")))
 }
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -281,5 +314,21 @@ fn approved<T>(
     }) {
         Ok(response) => response,
         Err(_) => Response::error(403, "Người dùng chưa chấp thuận hoặc yêu cầu đã hết hạn"),
+    }
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::is_local_host;
+    #[test]
+    fn only_loopback_hosts_of_the_listening_port_are_accepted() {
+        assert!(is_local_host(Some("127.0.0.1:32001"), 32001));
+        assert!(is_local_host(Some("LOCALHOST:32001"), 32001));
+        assert!(is_local_host(Some("[::1]:32001"), 32001));
+        // DNS rebinding: the browser reaches 127.0.0.1 but keeps the attacker name.
+        assert!(!is_local_host(Some("attacker.example:32001"), 32001));
+        assert!(!is_local_host(Some("127.0.0.1:32002"), 32001));
+        assert!(!is_local_host(Some("127.0.0.1"), 32001));
+        assert!(!is_local_host(None, 32001));
     }
 }

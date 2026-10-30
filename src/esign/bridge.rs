@@ -35,6 +35,21 @@ pub fn is_signing_command(code: &str) -> bool {
         .any(|c| c.eq_ignore_ascii_case(code))
 }
 
+/// Longest PIN the bridge will pass through from a web request. Real tokens use
+/// far fewer characters, and the bound keeps a malformed portal value from
+/// reaching a login attempt or a memory-heavy string.
+const MAX_PIN_LEN: usize = 64;
+
+/// Accepts a PIN_CODE supplied by the page only when it is bounded and free of
+/// control characters. Anything else is treated as absent, so the desktop prompt
+/// still runs and the user types the PIN. The value is zeroised on drop.
+fn accept_pin(raw: &str) -> Option<Zeroizing<String>> {
+    if raw.is_empty() || raw.len() > MAX_PIN_LEN || raw.chars().any(char::is_control) {
+        return None;
+    }
+    Some(Zeroizing::new(raw.to_owned()))
+}
+
 /// What a browser signing request asks for, without the data to sign.
 pub struct KeyRequest {
     /// Upper-case command code.
@@ -76,9 +91,7 @@ impl KeyRequest {
                 Vec::new()
             },
             tin: checked("CHECK_TIN").then(|| text("TIN_VALID").to_owned()),
-            pin: Some(text("PIN_CODE"))
-                .filter(|p| !p.is_empty())
-                .map(|p| Zeroizing::new(p.to_owned())),
+            pin: accept_pin(text("PIN_CODE")),
             constraints: json!({
                 "CHECK_CERT_SERIAL": text("CHECK_CERT_SERIAL"),
                 "SERIAL_NUMBER": text("SERIAL_NUMBER"),
@@ -186,4 +199,19 @@ pub fn describe(cert_der: &[u8]) -> (String, String) {
     crate::ctsign::certificate::describe(cert_der)
         .map(|info| (info.serinumber, info.subject))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::accept_pin;
+    #[test]
+    fn web_pin_is_bounded_and_control_free() {
+        assert!(accept_pin("").is_none());
+        assert!(accept_pin("123456").is_some());
+        assert!(accept_pin("Abc#123").is_some());
+        assert!(accept_pin("1234\n").is_none());
+        assert!(accept_pin("12\u{0}34").is_none());
+        assert!(accept_pin(&"9".repeat(65)).is_none());
+        assert!(accept_pin(&"9".repeat(64)).is_some());
+    }
 }
