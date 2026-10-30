@@ -1,0 +1,64 @@
+# Next tasks
+
+1. Vendor-only token metadata, mechanism list and certificate counts were collected with permission. Compare DER privately once a native read exists; do not commit certificate contents or identifiers.
+2. Pin OpenSC source revision, examine driver initialization and PKCS#15 certificate path, obtain authoritative device/application identification and verify which commands are safe on this firmware. Do not infer a secure-channel key or try defaults.
+3. Implement a strictly allowlisted read-only adapter with parser tests and bounded response handling; obtain native DER and compare privately to vendor output. Add removal, busy and timeout tests.
+4. Introduce typed provider/session abstraction into existing Identity only when an actual adapter can use it; define message/digest, algorithm, padding and signature encoding explicitly.
+5. Implement native UI-only PIN and explicit document-bound confirmation after the protocol is established. Obtain specific user authorization before signing sample data. Verify with certificate public key and then independent PDF validator.
+6. Run clean VM, unplug/replug, full regression, security audit, installer signing and distribution checks. Do not remove legacy DLL or label build native-only until gates pass.
+
+## M2 continuation
+
+1. Obtain firmware-specific authoritative identification, safe read procedure, application/file layout and access rules from Feitian/FPT; obtain legitimate channel credentials if needed. Do not run OpenSC's automatic mutual authentication or guess keys.
+2. Implement verified allowlisted commands, actual bounded connection/session state and reliable supervised timeout/cancellation; add emulator and removal/replug tests before hardware read.
+3. Implement certificate enumeration/key association, native feature flag and identity integration; enforce native UI-only PIN, document-bound consent and strict localhost origin/session authorization before exposing authentication or signing.
+4. Perform approved H1–H4 and compare private fingerprints, verify module isolation; Gate B requires real DER via native-only route.
+
+## M3 next step
+
+Obtain the authorized firmware-specific integration specification/procedure described in M3_BLOCKERS_AND_DECISIONS.md. Keep all device commands disabled until reviewed, fixture-tested and specifically approved. Full OpenSC diagnostic build must not execute automatic default-key authentication. Verify runtime transport with payload-free attribution if available; DLL imports alone are insufficient. Finish native session isolation, provider integration and security gates only when the device protocol is established.
+
+## M4 result and continuation
+
+M4 answered the build question (G1 PASS) and the transport question (G2 PASS), and
+identified the protocol family (SCP01 ePass2003). Two things now block Gate B, and both
+are external to code:
+
+1. **Application layer (G3).** Every SELECT/READ is encrypted inside the secure channel,
+   so the AID and PKCS#15 layout used by this firmware are unknown. Ask FPT/Feitian for
+   the supported read procedure, or approve the single plain read-only observation
+   `00 CA 01 86 00` whose response bytes 14/16 decide whether this firmware requires SM
+   at all (`card-epass2003.c:1739-1743`). That command sends no credential and changes no
+   state, but it still needs explicit hardware approval.
+2. **Credentials (G4).** The channel needs authentication key material that the project
+   does not have. Either obtain legitimate credentials plus a documented provisioning
+   procedure, or obtain a vendor-supported unauthenticated read path. Do not test
+   OpenSC's built-in `01..10` keys and do not attack the token.
+
+Only after those are answered: implement the SCP01 adapter (bounded receive buffers of
+at least 2 KB, `61xx`/`6Cxx` chaining, published wrap/unwrap vectors), then run the
+approved native read and compare fingerprints privately against the vendor baseline.
+
+Do not point the M4 diagnostic OpenSC build at the token in the meantime: the ATR matches
+its table exactly, so the driver is selected automatically and authenticates with
+built-in keys on connect.
+
+Housekeeping for the next milestone: decide whether to commit the M1–M4 work (the tree is
+still uncommitted; a snapshot patch is kept in `.m4-research/baseline/`), and keep
+`.m4-research/` out of the installer and any release artifact.
+
+## M5 next step
+
+The single next verified prerequisite is **user approval for one plain read-only
+command**, `00 CA 01 86 00`, via `cargo run --example m5_get_data_86 -- --i-approve-read-only-86`.
+It sends no credential, changes no state and needs no keys; it only reports whether the
+card claims plain APDUs are permitted. It does not lift Gate B.
+
+In parallel, send `M5_VENDOR_INTEGRATION_REQUIREMENTS.md` to Feitian/FPT. The project
+needs: firmware/model list, the application AID, a controlled SCP01 key-provisioning
+mechanism, the PKCS#15 certificate layout, the SM policy, permitted operations, retry
+counters and licensing terms. Do not request PINs, private keys or secrets by message.
+
+Until G5 exists, do not point the adapter at the token: it will refuse, by design, and
+attempting an unauthenticated read only risks a retry counter. Do not use OpenSC's
+built-in default keys and do not test keys from the vendor DLL.

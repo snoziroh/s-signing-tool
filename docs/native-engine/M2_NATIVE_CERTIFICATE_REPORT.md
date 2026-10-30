@@ -1,0 +1,5 @@
+# M2 native certificate report
+
+**GATE_B_NATIVE_CERTIFICATE_READ: BLOCKED.** No native DER was read from hardware and no native/vendor fingerprint comparison or module-load verification was possible. The earlier vendor-only baseline reported two certificates; it is not native evidence. Protocol/application identification and certificate paths and permissions are unverified; see M2_PROTOCOL_VERIFICATION.md.
+
+The independent parser checks a complete, bounded X.509 DER object before mapping to the existing CTSIGN certificate model. It is tested only with the repository's test fixture and malformed input. Parsing does not validate trust or associate a private key. The current model contains subject, issuer, serial and validity; its PEM field contains DER in base64, from which public key information can be parsed, but this work does not expose a separate public-key or key-association field. No native provider, reader or feature flag has been connected to the UI. No claims of supported or signing-ready status are made.

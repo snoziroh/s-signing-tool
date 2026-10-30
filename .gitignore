@@ -40,11 +40,15 @@ desktop.ini
 /SOUL.md
 /IDENTITY.md
 /USER.md
-/docs/
+/docs/*
+!/docs/native-engine/
 /reports/
 /memory/
 /agent/
 /rustup-init.ps1
+# M4+ research workspace: third-party source, build trees, diagnostic binaries,
+# traffic traces. Never part of the shipped application and never committed.
+/.m4-research/
 /scripts/digicore/
 /tests/digicore/
 /config/digicore/
