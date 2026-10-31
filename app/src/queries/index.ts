@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { coalesceScans, scanning } from "../lib/scan";
-import { api, type CertList, type Preferences, type Services, type Settings, type ServiceName, type UnifiedStatus } from "../ipc/api";
+import { api, type CertList, type MiddlewareStatus, type Preferences, type Services, type Settings, type ServiceName, type UnifiedStatus } from "../ipc/api";
 
 export const keys = {
   certs: ["certificates"] as const,
   tokens: ["token-devices"] as const,
   providers: ["provider-status"] as const,
+  middleware: ["middleware-status"] as const,
   services: ["services"] as const,
   settings: ["settings"] as const,
   prefs: ["preferences"] as const,
@@ -51,11 +52,27 @@ export function useTokenDevices() {
  * fetched when the certificates view opens and invalidated on every USB event and
  * certificate scan instead of polling.
  */
-export function useProviderStatus() {
+export function useProviderStatus(enabled = true) {
   return useQuery<UnifiedStatus>({
     queryKey: keys.providers,
     queryFn: api.providerStatus,
+    enabled,
     staleTime: 15_000,
+    refetchInterval: false,
+  });
+}
+
+/**
+ * USB-embedded middleware resolution. This is the authoritative source label
+ * for the certificate screen; it is fetched on demand because the first call
+ * extracts and probes the token's own installer.
+ */
+export function useMiddlewareStatus(enabled = true) {
+  return useQuery<MiddlewareStatus[]>({
+    queryKey: keys.middleware,
+    queryFn: api.middlewareStatus,
+    enabled,
+    staleTime: 30_000,
     refetchInterval: false,
   });
 }

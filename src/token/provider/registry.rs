@@ -224,7 +224,10 @@ pub fn unified_status(policy: SelectionPolicy) -> UnifiedStatus {
             (Vec::new(), format!("PC/SC discovery failed: {error}"), true)
         }
     };
-    let vendor_available = vendor.available();
+    // `available()` would only prove that DLLs were discovered. Selection
+    // requires actual device-compatible certificate enumeration through worker
+    // evidence; otherwise the UI must not call the vendor source usable.
+    let vendor_available = vendor.verified_usable();
     let mut providers = vec![
         ProviderAvailability {
             provider: ProviderKind::NativePcsc,
@@ -235,7 +238,17 @@ pub fn unified_status(policy: SelectionPolicy) -> UnifiedStatus {
         ProviderAvailability {
             provider: ProviderKind::VendorPkcs11,
             available: vendor_available,
-            detail: format!("{} PKCS#11 module(s) discovered", vendor.modules().len()),
+            detail: if vendor_available {
+                format!(
+                    "{} PKCS#11 module(s) discovered; device certificates verified",
+                    vendor.modules().len()
+                )
+            } else {
+                format!(
+                    "{} PKCS#11 module(s) discovered; no device-compatible certificate verified",
+                    vendor.modules().len()
+                )
+            },
             capabilities: vendor.capabilities(),
         },
     ];

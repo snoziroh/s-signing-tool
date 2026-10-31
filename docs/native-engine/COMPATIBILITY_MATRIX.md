@@ -60,3 +60,44 @@ No CA-wide native compatibility is claimed. The native-only package is a diagnos
 variant and must not be published as FPT-CA compatible until G6 and real signing
 validation pass. The vendor DLL is no longer tracked in Git; a compatibility bundle
 requires a local, authorised copy (see `M6_PACKAGING_REPORT.md`).
+
+## Final feasibility decision — 2026-10-30
+
+This section is the current planning status for the reference FPT unit. The historical
+M2–M6 rows above remain as evidence and are not retracted.
+
+| Route | Evidence on this host | Available? | Limit |
+|---|---|---|---|
+| Windows PnP reader | `USB\VID_096E&PID_080A&MI_01`, Microsoft `wudfusbcciddriver.inf` | **yes, generic CCID** | No vendor function driver |
+| Windows smart-card child | `SCFILTER\CID_E7459690-...`, `scunknown.inf`, `GenericDriverInstalled=True` | **generic only** | No matching card minidriver |
+| Windows Calais registration | `ePass2003` → OpenSC `opensc-minidriver.dll`, ATR mask matches | **registered, not functional** | Installed OpenSC has no `epass2003` card driver; `opensc-tool --list-drivers` lacks it |
+| Windows CSP/KSP | Microsoft Base Smart Card CSP / Microsoft Smart Card KSP present | **plumbing only** | Need a matching card module; none functional |
+| FPT-CA KSP V4.0 | Registered, `Image=fptca_v4.dll` | **no** | DLL missing; `certutil -csplist` → `NTE_PROV_DLL_NOT_FOUND`; do not repair |
+| Windows Update EnterSafe ePass2003 minidriver | Signed 2015 package; Calais ATR/mask matches; PnP model `SCFILTER\CID_8FFB456D-...` | **not installed / not matched** | This device is `CID_E7459690-...`; manual `DefaultInstall` would force a Calais mapping — prohibited |
+| Windows certificate store | `CurrentUser\My` enumerates read-only | **store yes, token no** | No token certificate; FPT test cert uses a software provider |
+| Native PC/SC read | G4: `9000`, 32 bytes, `data[14]=0x84`, `data[16]=0x01` | **no certificate read** | OpenSC `SM_PLAIN` condition (`0x84`/`0x00`) not met; AID/layout and SCP01 credentials unknown |
+| Vendor PKCS#11 | FPT `fptca_v4.dll` enumerated two certificates (M1–M4) | **yes, with local vendor DLL** | Licence/redistribution unresolved; native engine still refuses |
+
+Final status: **`VENDOR_MIDDLEWARE_REQUIRED`** (decision C). The device is
+`DEVICE_DETECTED` + `PROTOCOL_CANDIDATE` + `VENDOR_MIDDLEWARE_AVAILABLE` +
+`MIDDLEWARE_REQUIRED`; it is **not** `NATIVE_CERTIFICATE_AVAILABLE`. The Windows
+minidriver candidate is dormant pending a vendor package that matches this PnP CID or an
+isolated, approved test; the native read path is unproven, not proven impossible. See
+`EPASS2003AUTO_FINAL_DECISION.md`, `WINDOWS_PROVIDER_INVESTIGATION.md` and
+`HARDWARE_POLICY_RESULT.md`.
+
+No FPT ePass2003Auto-specific native research is planned. Other device families may be
+added to the native engine under the existing evidence rules. The FPT DLL and the working
+vendor signing flow are unchanged.
+
+### M7-R1 update — USB-embedded middleware (2026-10-30)
+
+The FPT reference unit now also has a **tested USB-embedded middleware route**:
+the token's virtual CD-ROM is associated to the reader through PnP container IDs,
+the pinned `fptca_v4_installer.exe` is found on the associated volume, its x64
+`fptca_v4.dll` is extracted and hash-checked, loaded in an isolated worker, and
+enumerates the same two certificates as the vendor baseline. This does not make
+the native path available and does not change the `VENDOR_MIDDLEWARE_REQUIRED`
+classification; it adds a middleware *source* above bundled/installed. The
+production extractor package, persistent cache rights, x86 evidence and visual
+UI acceptance remain open. See `M7R1_GATE_DECISION.md`.

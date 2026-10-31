@@ -1,14 +1,16 @@
-import { Button, Spinner } from "@heroui/react";
+import { Alert, Button, Spinner } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
 import { FlaskConical, Play } from "lucide-react";
 import { useState } from "react";
 import { api, type Check } from "../../ipc/api";
 import { useCertificates } from "../../queries";
+import { certName } from "../CertCard";
 import { Page } from "../Page";
 import { toast } from "../Toasts";
 import { CodeBlock } from "../ui/CodeBlock";
 import { SelectField, TextInput } from "../ui/Fields";
-import { Panel, PanelNote, Section } from "../ui/Section";
+import { Panel, Section } from "../ui/Section";
+import { EmptyState, ErrorState, LoadingState } from "../ui/States";
 import { StatusChip, type Tone } from "../ui/StatusChip";
 
 const outcome: Record<Check["outcome"], { tone: Tone; text: string }> = {
@@ -18,11 +20,7 @@ const outcome: Record<Check["outcome"], { tone: Tone; text: string }> = {
 };
 
 function ModuleTag({ children }: { children: string }) {
-  return (
-    <span className="w-16 shrink-0 rounded-md bg-default px-1.5 py-0.5 text-center font-mono text-[10px] font-medium tracking-wide text-muted uppercase">
-      {children}
-    </span>
-  );
+  return <span className="w-16 shrink-0 rounded-md bg-surface-secondary px-1.5 py-0.5 text-center font-mono text-2xs font-medium text-muted">{children}</span>;
 }
 
 export function TestsView() {
@@ -41,53 +39,63 @@ export function TestsView() {
     onError: (e) => toast.error("Ký thử thất bại", e),
   });
   const list = certs.data?.certificates ?? [];
-  const failed = tests.data?.filter((c) => c.outcome === "fail").length ?? 0;
+  const counts = { pass: 0, fail: 0, skip: 0 };
+  for (const c of tests.data ?? []) counts[c.outcome] += 1;
 
   return (
-    <Page title="Kiểm thử" subtitle="Kiểm tra ESIGN và CTSIGN; các phần chưa hỗ trợ được ghi Bỏ qua.">
+    <Page title="Kiểm thử tích hợp" subtitle="Công cụ kỹ thuật để kiểm tra ESIGN và CTSIGN. Mục chưa hỗ trợ được ghi Bỏ qua, không tính là đạt.">
+      <Alert status="warning">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>Chỉ dùng để kiểm thử</Alert.Title>
+          <Alert.Description>
+            Không tạo tài liệu đã ký. "Chứng thư mẫu (TEST ONLY)" là chứng thư thử nghiệm, không có giá trị pháp lý. Để ký tài liệu thật, dùng Ký tài liệu.
+          </Alert.Description>
+        </Alert.Content>
+      </Alert>
+
       <Section
         title="Tự kiểm tra"
         description={
           tests.data
-            ? failed
-              ? `${failed} mục lỗi trên ${tests.data.length}`
-              : `Tất cả ${tests.data.length} mục đạt hoặc bỏ qua`
-            : "ESIGN/CTSIGN dùng client thử và vector chữ ký."
+            ? `${tests.data.length} mục · ${counts.pass} đạt · ${counts.fail} lỗi · ${counts.skip} bỏ qua`
+            : "Chạy client thử và vector chữ ký cho ESIGN và CTSIGN."
         }
         actions={
           <Button size="sm" variant="secondary" isDisabled={tests.isPending} onPress={() => tests.mutate()}>
             {tests.isPending ? <Spinner size="sm" color="current" /> : <Play className="size-4" />}
-            {tests.isPending ? "Đang chạy…" : tests.data ? "Chạy lại" : "Chạy"}
+            {tests.isPending ? "Đang chạy…" : tests.data ? "Chạy lại" : "Chạy tự kiểm tra"}
           </Button>
         }
       >
         <Panel>
-          {tests.isPending && (
-            <PanelNote>
-              <Spinner size="sm" /> Đang kiểm tra…
-            </PanelNote>
+          {tests.isPending && <LoadingState>Đang kiểm tra…</LoadingState>}
+          {tests.isError && <ErrorState title="Không chạy được tự kiểm tra" detail={tests.error} onRetry={() => tests.mutate()} />}
+          {!tests.isPending && !tests.data && !tests.isError && (
+            <EmptyState icon={FlaskConical} title="Chưa chạy">
+              Bấm Chạy tự kiểm tra để kiểm tra danh mục lệnh, vector chữ ký và chặn origin lạ.
+            </EmptyState>
           )}
-          {!tests.isPending && !tests.data && (
-            <PanelNote>
-              <FlaskConical className="size-4" /> Chưa chạy. Bấm Chạy để kiểm tra toàn bộ.
-            </PanelNote>
+          {tests.data && (
+            <ul className="divide-y divide-separator">
+              {tests.data.map((c, i) => (
+                <li key={i} className="flex items-center gap-3 px-4 py-2.5">
+                  <ModuleTag>{c.module}</ModuleTag>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">{c.name}</div>
+                    <div className="selectable truncate text-xs text-muted" title={c.detail}>
+                      {c.detail}
+                    </div>
+                  </div>
+                  <StatusChip tone={outcome[c.outcome].tone}>{outcome[c.outcome].text}</StatusChip>
+                </li>
+              ))}
+            </ul>
           )}
-          {tests.data?.map((c, i) => (
-            <div key={i} className="flex items-center gap-3 px-4 py-3">
-              <ModuleTag>{c.module}</ModuleTag>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-medium">{c.name}</div>
-                <div className="truncate text-xs text-muted" title={c.detail}>
-                  {c.detail}
-                </div>
-              </div>
-              <StatusChip tone={outcome[c.outcome].tone}>{outcome[c.outcome].text}</StatusChip>
-            </div>
-          ))}
         </Panel>
       </Section>
 
-      <Section title="Ký thử" description="Ký một đoạn văn bản để kiểm tra chứng thư và PIN mà không cần tài liệu.">
+      <Section title="Ký thử" description="Ký một đoạn văn bản qua ESIGN hoặc CTSIGN để kiểm tra chứng thư và PIN, không cần tài liệu.">
         <Panel>
           <div className="flex flex-wrap items-end gap-3 p-4">
             <TextInput className="min-w-48 flex-[2]" label="Nội dung" value={text} onChange={setText} />
@@ -108,14 +116,17 @@ export function TestsView() {
               onChange={setCertChoice}
               options={[
                 { value: "sample", label: "Chứng thư mẫu (TEST ONLY)" },
-                ...list.map((c) => ({ value: c.id, label: `${c.fields.commonName} · …${c.id.slice(-6)}` })),
+                ...list.map((c) => ({ value: c.id, label: `${certName(c)} · …${c.id.slice(-6)}` })),
               ]}
             />
-            <Button isDisabled={sample.isPending || !text} onPress={() => sample.mutate()}>
-              {sample.isPending && <Spinner size="sm" color="current" />}
-              {sample.isPending ? "Đang ký…" : "Ký thử"}
+            <Button variant="secondary" isDisabled={sample.isPending || !text} onPress={() => sample.mutate()}>
+              {sample.isPending ? <Spinner size="sm" color="current" /> : <FlaskConical className="size-4" />}
+              {sample.isPending ? "Đang ký thử…" : "Ký thử"}
             </Button>
           </div>
+          {certChoice !== "sample" && (
+            <p className="px-4 py-2.5 text-xs text-muted">Dùng chứng thư thật: có thể cần PIN của token. Kết quả chỉ là chữ ký thử trên đoạn văn bản, không lưu tệp.</p>
+          )}
           {result && (
             <div className="p-4">
               <CodeBlock label="Kết quả ký thử">{result}</CodeBlock>

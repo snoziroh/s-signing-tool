@@ -21,6 +21,10 @@
 # Analysis material of third-party apps must never be committed
 /evidence/
 
+# Token worker binaries are built by scripts/build-variant.ps1; they are
+# packaging inputs, not source files.
+/packaging/token-worker/*.exe
+
 # Proprietary vendor middleware: never committed. A local copy is required only
 # for the compatibility bundle, and only where redistribution is authorised.
 /vendor/**/*.dll

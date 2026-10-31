@@ -1,13 +1,16 @@
-// Approval prompt for signing requests from the e-tax portal (ESIGN WebSocket),
-// sent by src-tauri/src/bridge.rs. Nothing is signed until the user picks a
-// certificate here and presses "Ký"; closing or "Từ chối" declines.
-import { Button } from "@heroui/react";
-import { PenLine } from "lucide-react";
-import { useEffect, useState } from "react";
+// Approval prompt for signing requests from web pages (ESIGN WebSocket, CTSIGN API), sent by
+// src-tauri/src/bridge.rs. Nothing is signed until the user picks a certificate here and presses
+// "Ký"; closing, Esc or "Từ chối" declines. The backend owns the timeout; the countdown here only
+// mirrors it and disables approval once it runs out.
+import { Alert, Button, cn, Spinner } from "@heroui/react";
+import { BadgeCheck, Globe, Lock, PenLine, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, isTauri, type BrowserSignPrompt } from "../ipc/api";
-import { formatDate } from "./CertCard";
+import { caBrand } from "../lib/brands";
+import { BrandMark } from "./BrandMark";
+import { certName, formatDate, pinNote } from "./CertCard";
 import { Dialog } from "./ui/Dialog";
-import { SecretInput, SelectField } from "./ui/Fields";
+import { SecretInput } from "./ui/Fields";
 
 const commandLabels: Record<string, string> = {
   CER_001: "Ký xác thực chứng thư",
@@ -17,24 +20,71 @@ const commandLabels: Record<string, string> = {
   CTS_SIGNPDF: "Ký PDF qua CTSigningHub",
 };
 
+/** Splits an origin so the host reads first and an insecure scheme stands out. */
+function Origin({ origin }: { origin: string }) {
+  let scheme = "";
+  let host = origin;
+  try {
+    const u = new URL(origin);
+    scheme = u.protocol.replace(":", "");
+    host = u.host;
+  } catch {
+    // Not a URL (e.g. a native client name): show it as sent.
+  }
+  const secure = scheme === "https";
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-secondary px-3.5 py-3">
+      <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", secure ? "bg-accent-soft text-accent-text" : "bg-warning-soft text-warning")}>
+        {secure ? <Lock className="size-4" /> : <Globe className="size-4" />}
+      </span>
+      <div className="min-w-0">
+        <div className="text-xs text-muted">Yêu cầu từ</div>
+        <div className="selectable text-base leading-6 font-semibold break-all">{host}</div>
+        {scheme && (
+          <div className={cn("text-xs", secure ? "text-muted" : "font-medium text-warning")}>
+            {secure ? "Kết nối HTTPS" : `Giao thức ${scheme.toUpperCase()}, không mã hóa`} · {origin}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function useCountdown(prompt: BrowserSignPrompt | null) {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!prompt) return;
+    const end = Date.now() + prompt.timeoutSecs * 1000;
+    const tick = () => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [prompt]);
+  return left;
+}
+
 export function BrowserSignDialog() {
   const [prompt, setPrompt] = useState<BrowserSignPrompt | null>(null);
   const [certId, setCertId] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  // Guards against a second answer before React re-renders the disabled buttons.
+  const answered = useRef<number | null>(null);
+  const left = useCountdown(prompt);
 
   useEffect(() => {
-    if (!isTauri()) return;
     let disposed = false;
     const unlisten: (() => void)[] = [];
     const show = (p: BrowserSignPrompt | null) => {
       if (disposed || !p) return;
+      answered.current = null;
       setPrompt(p);
       setCertId(p.certificates[0]?.id ?? "");
       setPin("");
       setBusy(false);
     };
     api.esignPending().then(show);
+    if (!isTauri()) return;
     import("@tauri-apps/api/event").then(({ listen }) => {
       listen<BrowserSignPrompt>("esign-sign-request", (e) => show(e.payload)).then((fn) => (disposed ? fn() : unlisten.push(fn)));
       listen<number>("esign-sign-closed", (e) => setPrompt((p) => (p?.id === e.payload ? null : p))).then((fn) =>
@@ -51,8 +101,11 @@ export function BrowserSignDialog() {
   const cert = prompt.certificates.find((c) => c.id === certId);
   // A PIN sent by the page is never used, so the user always has to type it.
   const needsPin = !!cert?.needsPin;
+  const expired = left <= 0;
 
   const answer = (sign: boolean) => {
+    if (answered.current === prompt.id) return;
+    answered.current = prompt.id;
     setBusy(true);
     const id = prompt.id;
     // The PIN goes straight to the signing request and is cleared here.
@@ -63,35 +116,55 @@ export function BrowserSignDialog() {
   };
 
   const label = commandLabels[prompt.code] ?? prompt.code;
+  const mm = Math.floor(left / 60);
+  const ss = String(left % 60).padStart(2, "0");
+  const canSign = !busy && !expired && !!cert && (!needsPin || !!pin);
+
   return (
     <Dialog
       isOpen
       onClose={() => answer(false)}
       isDismissable={!busy}
       size="md"
+      className="sm:max-w-[500px]"
       title={prompt.code.startsWith("CTS_") ? "Ứng dụng hoặc trang web yêu cầu ký số" : "Trang thuế điện tử yêu cầu ký số"}
-      description={prompt.origin}
       footer={
         <>
+          <span role="timer" aria-live="off" className={cn("mr-auto text-xs tabular-nums", left < 30 ? "font-medium text-danger" : "text-muted")}>
+            {expired ? "Yêu cầu đã hết hạn" : `Tự hủy sau ${mm}:${ss}`}
+          </span>
           <Button variant="tertiary" isDisabled={busy} onPress={() => answer(false)}>
             Từ chối
           </Button>
-          <Button isDisabled={busy || !cert || (needsPin && !pin)} onPress={() => answer(true)}>
-            <PenLine className="size-4" />
-            Ký
+          <Button isDisabled={!canSign} onPress={() => answer(true)}>
+            {busy ? <Spinner size="sm" color="current" /> : <PenLine className="size-4" />}
+            {busy ? "Đang gửi…" : "Ký"}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        {prompt.fingerprint && (
-          <div className="text-xs text-muted">
-            Mã SHA-256 của yêu cầu
-            <code className="mt-1 block break-all font-mono">{prompt.fingerprint}</code>
-          </div>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSign) answer(true);
+        }}
+      >
+        <Origin origin={prompt.origin} />
+        {prompt.pinProvided && (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>Trang web đã gửi kèm mã PIN</Alert.Title>
+              <Alert.Description>
+                DigiCore không dùng mã PIN do trang gửi.{" "}
+                {needsPin ? "Hãy tự nhập mã PIN ở ô bên dưới." : cert?.source === "store" ? "Windows sẽ tự hỏi PIN của token khi cần." : "Chứng thư này không cần nhập PIN ở đây."}
+              </Alert.Description>
+            </Alert.Content>
+          </Alert>
         )}
-        <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-          <dt className="text-muted">Yêu cầu</dt>
+        <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          <dt className="text-muted">Thao tác</dt>
           <dd>
             {label} <span className="font-mono text-xs text-muted">{prompt.code}</span>
           </dd>
@@ -107,41 +180,62 @@ export function BrowserSignDialog() {
               <dd className="font-mono text-xs leading-5">{prompt.tin}</dd>
             </>
           )}
+          {prompt.fingerprint && (
+            <>
+              <dt className="text-muted">Mã nhận diện (SHA-256)</dt>
+              <dd className="selectable font-mono text-xs leading-5 break-all">{prompt.fingerprint}</dd>
+            </>
+          )}
         </dl>
-        {prompt.certificates.length > 1 ? (
-          <SelectField
-            label="Chứng thư"
-            value={certId}
-            onChange={setCertId}
-            options={prompt.certificates.map((c) => ({
-              value: c.id,
-              label: `${c.fields.commonName} · ${c.fields.taxCode || c.issuerName} · đến ${formatDate(c.validTo)}`,
-            }))}
-          />
-        ) : (
-          cert && (
-            <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-              <dt className="text-muted">Chứng thư</dt>
-              <dd className="truncate">
-                {cert.fields.commonName} · {cert.issuerName}
-              </dd>
-              <dt className="text-muted">Hiệu lực đến</dt>
-              <dd>{formatDate(cert.validTo)}</dd>
-            </dl>
-          )
+
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-sm font-medium">Ký bằng chứng thư</legend>
+          {prompt.certificates.length ? (
+            <div role="radiogroup" aria-label="Chứng thư" className="flex max-h-48 flex-col gap-1.5 overflow-y-auto p-0.5">
+              {prompt.certificates.map((c) => {
+                const on = c.id === certId;
+                return (
+                  <label
+                    key={c.id}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus",
+                      on ? "border-accent bg-row-selected" : "border-border hover:bg-row-hover",
+                      busy && "pointer-events-none opacity-60",
+                    )}
+                  >
+                    <input type="radio" name="browser-cert" className="sr-only" checked={on} disabled={busy} onChange={() => setCertId(c.id)} />
+                    <span aria-hidden="true" className={cn("grid size-4 shrink-0 place-items-center rounded-full border", on ? "border-accent bg-accent" : "border-field-border bg-surface")}>
+                      {on && <span className="size-1.5 rounded-full bg-white" />}
+                    </span>
+                    <BrandMark brand={caBrand(c)} fallback={BadgeCheck} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{certName(c)}</span>
+                      <span className="block truncate text-xs text-muted">
+                        {[c.fields.taxCode && `MST ${c.fields.taxCode}`, c.issuerName, `đến ${formatDate(c.validTo)}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-danger">
+              <TriangleAlert className="size-4" />
+              Không có chứng thư còn hiệu lực khớp yêu cầu. Chỉ có thể từ chối.
+            </p>
+          )}
+          {cert && !prompt.pinProvided && <p className="text-xs text-muted">{pinNote(cert)}</p>}
+        </fieldset>
+
+        {needsPin && (
+          <SecretInput label="Mã PIN của USB token" value={pin} onChange={setPin} showLabel="Hiện mã PIN" hideLabel="Ẩn mã PIN" autoFocus />
         )}
-        {prompt.pinProvided && (
-          <p className="rounded-lg bg-warning-soft/60 px-3 py-2 text-xs text-warning">
-            Trang web đã gửi kèm mã PIN. Digicore không dùng mã PIN do trang gửi — hãy tự nhập mã PIN bên dưới.
-          </p>
-        )}
-        {needsPin && <SecretInput label="Mã PIN token" value={pin} onChange={setPin} showLabel="Hiện mã PIN" hideLabel="Ẩn mã PIN" autoFocus />}
         <p className="text-xs text-muted">
-          Chỉ bấm Ký khi bạn vừa yêu cầu thao tác này trong ứng dụng hoặc trang web hiển thị ở trên.
+          Chỉ bấm Ký khi chính bạn vừa yêu cầu thao tác này trên trang ở trên. DigiCore không tự duyệt yêu cầu nào, kể cả từ trang quen.
           {prompt.sha1 && " Lệnh này dùng SHA-1 theo đúng plugin gốc của cổng thuế."}
-          {cert?.source === "store" && " Windows sẽ hỏi PIN của token nếu cần."} Yêu cầu tự hủy sau {Math.round(prompt.timeoutSecs / 60)} phút.
         </p>
-      </div>
+        <button type="submit" hidden />
+      </form>
     </Dialog>
   );
 }

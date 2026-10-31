@@ -1,0 +1,56 @@
+//! USB token discovery through the token's own storage, and the USB-embedded
+//! PKCS#11 middleware path.
+//!
+//! A token is found by its PC/SC reader or, when it has no reader yet, by a
+//! mounted USB CD-ROM or disk that carries a setup package. The vendor, CA and
+//! version never decide this. Detection only reads: the setup packages are
+//! listed by `setup` and never run. Extracting and loading a package stays
+//! limited to the pinned profiles in `trust`, and loading happens inside an
+//! isolated worker.
+pub mod archive;
+pub mod cache;
+pub mod desktop;
+pub mod resolver;
+pub mod setup;
+pub mod topology;
+pub mod trust;
+pub mod worker;
+
+pub use desktop::{MiddlewareStatus, readerless_tokens, status as middleware_status};
+pub use resolver::{Resolution, ResolveOptions, resolve, scan_installer};
+pub use setup::{SetupInventory, SetupPackage};
+pub use topology::{TopologyReport, discover as discover_topology};
+
+/// True for paths this module controls (extraction staging or the user cache).
+/// The legacy in-process signing path must refuse these paths.
+pub fn is_embedded_path(path: &std::path::Path) -> bool {
+    let text = path.to_string_lossy().to_ascii_lowercase();
+    text.contains("\\digicore-mw-")
+        || text.contains("\\digicore-token-worker-")
+        || text.contains("\\digicore\\middleware-cache\\")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_paths_are_refused_by_the_shared_context() {
+        let directory = std::env::temp_dir().join(format!(
+            "digicore-mw-guard-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let module = directory.join("fptca_v4.dll");
+        std::fs::write(&module, b"not a real DLL").unwrap();
+        assert!(is_embedded_path(&module));
+        let error = crate::token::context(&module).unwrap_err().to_string();
+        assert!(error.contains("isolated worker"), "{error}");
+        std::fs::remove_file(&module).unwrap();
+        std::fs::remove_dir(&directory).unwrap();
+    }
+}

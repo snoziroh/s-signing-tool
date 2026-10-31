@@ -61,6 +61,11 @@ impl VendorPkcs11Provider {
     }
 
     fn context(module: &Path) -> Result<cryptoki::context::Pkcs11> {
+        if crate::token::embedded::is_embedded_path(module) {
+            return Err(ProviderError::Backend {
+                message: "embedded middleware must be loaded in an isolated worker".into(),
+            });
+        }
         pkcs11::open(module).map_err(|error| ProviderError::Backend {
             message: format!("{}: {error}", module.display()),
         })
@@ -226,6 +231,22 @@ impl TokenProvider for VendorPkcs11Provider {
 
     fn available(&self) -> bool {
         !self.modules.is_empty()
+    }
+}
+
+impl VendorPkcs11Provider {
+    /// `available()` only means "modules were discovered". Device selection must
+    /// use this stronger check: at least one module actually returned a token
+    /// certificate through the isolated probe. An unrelated DLL is not enough.
+    pub fn verified_usable(&self) -> bool {
+        let Ok(devices) = self.discover() else {
+            return false;
+        };
+        devices.iter().any(|device| {
+            self.certificates(&device.id)
+                .map(|certificates| !certificates.is_empty())
+                .unwrap_or(false)
+        })
     }
 }
 

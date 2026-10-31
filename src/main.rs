@@ -18,6 +18,8 @@ Cách dùng:
   digicore-signing-tool provider-status [--native-only]
                                  In trạng thái nhà cung cấp và khả năng của thiết bị.
                                  --native-only bật chẩn đoán chỉ native (không fallback).
+  digicore-signing-tool middleware-status
+                                 In chuỗi USB Embedded -> DigiCore Bundled -> Windows Installed.
 
 Biến môi trường: DIGICORE_SIGNING_TOOL_CONFIG đặt đường dẫn tệp cấu hình.
                  DIGICORE_NATIVE_ONLY=1 bật chính sách chỉ native (không fallback).";
@@ -148,6 +150,16 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Some("esign") => cli_esign::run(&args[1..]).map_err(|e| e.to_string()),
+        Some("middleware-status") if args.len() == 1 => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &digicore_signing::token::embedded::middleware_status()
+                )
+                .map_err(|e| e.to_string())?
+            );
+            Ok(())
+        }
         Some("provider-status") => {
             let native_only = args[1..].iter().any(|arg| arg == "--native-only");
             let unknown: Vec<_> = args[1..]

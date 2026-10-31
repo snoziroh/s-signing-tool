@@ -921,3 +921,29 @@ pub async fn provider_status(app: AppHandle) -> CmdResult<registry::UnifiedStatu
     })
     .await
 }
+
+/// USB-embedded → DigiCore-bundled → Windows-installed middleware resolution.
+///
+/// The embedded path extracts and probes the token's own installer in an
+/// isolated worker. `connected` is true only after certificate DER was actually
+/// returned by that worker. No PIN or signature is involved.
+#[tauri::command]
+pub async fn middleware_status(
+    app: AppHandle,
+) -> CmdResult<Vec<digicore_signing::token::embedded::MiddlewareStatus>> {
+    blocking(app, move |_state| {
+        Ok(digicore_signing::token::embedded::middleware_status())
+    })
+    .await
+}
+
+/// Tokens that show only a virtual CD-ROM or disk holding a setup package (no
+/// PC/SC reader). It reads the token's volume but never extracts, runs or loads
+/// anything.
+#[tauri::command]
+pub async fn readerless_tokens(app: AppHandle) -> CmdResult<Vec<String>> {
+    blocking(app, move |_state| {
+        Ok(digicore_signing::token::embedded::readerless_tokens())
+    })
+    .await
+}

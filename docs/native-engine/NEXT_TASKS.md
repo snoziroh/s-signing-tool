@@ -107,3 +107,75 @@ Follow-ups:
     being an authorization boundary.
 12. If the legacy temp-directory tests ever fail under a different temp policy, isolate
     them with explicit per-test directories rather than serialising the suite.
+
+## Final decision — FPT ePass2003Auto (2026-10-30)
+
+The FPT ePass2003Auto is classified **C — `VENDOR_MIDDLEWARE_REQUIRED`** and its
+native-specific research is **frozen**. Do not send further APDUs to the reference token,
+do not attempt PIN/default-key/SCP01 authentication, do not install or force a smart-card
+minidriver, and do not change the Calais/CNG mapping. Keep the FPT DLL and the existing
+vendor signing flow unchanged. See `EPASS2003AUTO_FINAL_DECISION.md`.
+
+Active work instead:
+
+1. **Vendor request (already prepared):** send
+   `M6_VENDOR_INTEGRATION_REQUEST.md` through the official FPT-CA/Feitian channel. Add the
+   specific question whether an ePass2003Auto Windows minidriver exists for PnP CID
+   `SCFILTER\CID_E7459690-...` (or an installer that maps this ATR) and supports Windows
+   11. Do not request PINs, private keys or production secrets.
+2. **Dormant Windows test (only on vendor package + separate approval):** disposable
+   Windows 11 VM, non-production ePass2003Auto, vendor-signed minidriver, normal PnP,
+   token certificate in `CurrentUser\My`, verified CNG/CAPI signature, no FPT PKCS#11
+   module loaded. Acceptance and rollback are in `WINDOWS_PROVIDER_INVESTIGATION.md` §8.
+3. **Native engine for other families:** continue provider/capability work with new
+   devices only when a device record, verified ATR/profile and a real read path exist.
+   No new family is inferred from a CA name or an ATR alone.
+4. **Vendor compatibility:** keep the vendor PKCS#11 path visible and truthful
+   (`fallbackUsed: true`, `MIDDLEWARE_REQUIRED`); do not label the native-only diagnostic
+   as FPT-CA compatible.
+5. **Packaging/licence:** resolve FPT DLL redistribution separately; the current tree
+   does not track it and the compatibility bundle requires a local, authorised copy.
+6. **Release:** keep the native-only variant diagnostic-only until a real native read and
+   signing validation pass on another family; continue installer signing and clean-VM
+   checks.
+
+## M7-R1 continuation — USB-embedded middleware (2026-10-30)
+
+The reference path now works: PnP reader→volume association, FPT installer
+discovery, NSIS extraction, exact payload hash policy, isolated worker load,
+slot/token enumeration and two certificate DERs matching the vendor baseline.
+See `M7R1_GATE_DECISION.md` and the R1 reports.
+
+Completed in this pass:
+
+1. **Extractor packaged.** Official 7-Zip 26.05 x64 (`7z.exe`, `7z.dll`,
+   `License.txt`, `SOURCE-OFFER.md`) is vendored under `packaging/7zip/`; the
+   compatibility build verifies hashes and stages it as `resources/7-Zip/`.
+   See `M7R1_FPT_NSIS_EXTRACTION.md`.
+2. **x86 embedded evidence.** The separate `src/token/worker` crate now builds
+   for `i686-pc-windows-msvc`, advertises `probe-evidence`, and loaded the
+   extracted x86 payload with `C_Initialize`/`C_Finalize` and the same 2
+   baseline certificates. `tests/embedded.rs` covers the same contract.
+3. **Visual UI acceptance.** The release app was launched on the reference
+   device and the Certificates screen was captured; see
+   `m7r1-ui-acceptance.png` and `M7R1_RESOLVER_INTEGRATION.md`.
+
+Remaining work, in priority order:
+
+4. **Multi-reader/multi-volume hardware test.** Exercise two FPT-like devices,
+   drive-letter changes and wrong-volume association; the code rejects
+   ambiguity rather than guessing.
+5. **Clean-VM installed-FPT baseline.** Compare the extracted path against a
+   separately installed FPT middleware on a disposable VM so the baseline is
+   independent of the byte-identical compatibility copy used here.
+6. **Persistent cache / rights.** Keep persistence disabled until the operator
+   records the right to store and reuse the payload; `cache.rs` is implemented
+   and integrity-tested but not enabled. Never commit or redistribute the FPT
+   DLL.
+7. **Legacy signing migration.** `ctsign::signing::load_token` and
+   `VendorSession` still load installed/bundled modules in-process. Either move
+   them to the worker with validated signing tests or keep them explicitly
+   gated and reported; embedded paths are already refused in-process.
+8. **PIN/signing.** Not authorized in R1; do not add PIN or signing paths for
+   the embedded module until the trust/lifecycle work above is complete and a
+   separate approval exists.

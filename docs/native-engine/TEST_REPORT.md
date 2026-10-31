@@ -176,3 +176,49 @@ BLOCKED. M6-A/M6-B/M6-C/M6-D/M6-F PASS; M6-E PASS with the physical unplug/replu
 recorded as not performed; M6-G and M6-H are decided in `M6_GATE_DECISION.md`.
 
 No native certificate read, authentication, PIN use or signing happened on hardware.
+
+## M7-R1 verification — 2026-10-30
+
+Reference device present: FT ePass2003Auto (`FT ePass2003Auto 0`, ATR
+`3B9F9581…006D`), virtual CD-ROM at `E:`. Commands were run from the repository
+with `CARGO_TARGET_DIR=%TEMP%\digicore-build` (the workspace `target` directory
+was not writable by the sandbox during this run). No PIN, login, signature,
+installer execution or registry/driver change occurred.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed |
+| `cargo clippy --all-targets --offline -- -D warnings` | passed, no warnings |
+| `cargo check --all-targets --offline` | passed, no warnings |
+| `cargo test --all-targets --offline` | **179 passed, 3 ignored, 0 failed** |
+| `cargo test --test embedded --offline` | **7 passed** (hardware + worker boundary + extraction) |
+| `cargo check --offline --manifest-path app/src-tauri/Cargo.toml` | passed |
+| `cargo build --release --offline --manifest-path app/src-tauri/Cargo.toml` | passed; release app launches with a responding window |
+| `cargo build --release --offline --bins` (root) | passed; release `middleware-status` still returns USB Embedded / 2 certificates |
+| `pnpm typecheck` (app) | passed |
+| `pnpm test` (app) | 2 files, 6 tests passed |
+| `pnpm build` (app) | passed |
+| `digicore-signing-tool middleware-status` (live) | `USB Embedded`, `resolved`, `connected: true`, 2 certificates |
+| `examples/embedded_probe` (live) | verified topology; installer trusted; extracted x64 module; worker `initialized/finalized`; 2 baseline fingerprints |
+| bundled fallback (`DIGICORE_DISABLE_USB_EMBEDDED=1` + temp bundled module) | `DigiCore Bundled`, resolved, 2 certificates |
+| installed fallback (same temp module outside bundled root) | `Windows Installed`, resolved, 2 certificates |
+| `provider-status` (live) | vendor `available: false` because no device-compatible certificate was verified from the discovered modules; native PC/SC available |
+
+### Hardware evidence
+
+Real worker evidence: token label `FPT-CA Token`, serial `54042407232022`,
+slot 1, `C_GetFunctionList=true`, `C_Initialize=true`, `C_Finalize=true`,
+module SHA-256 `d5fbf36d…9188e`, 2 DER certificates with fingerprints
+`5d7418b7…84dd` and `af8250d6…5f08`. Both match the previously observed vendor
+fingerprints; the baseline copy is byte-identical to the extracted x64 payload,
+so this is not an independent middleware baseline.
+
+### Not run / blocked
+
+* Clippy was rerun for M7-R1 (`--all-targets --offline -- -D warnings`) and
+  passed; the M6 clippy result is not reused.
+* No production packaged extractor: the pilot used system 7-Zip; a clean
+  machine without 7-Zip fails closed.
+* No visual Tauri screenshot, no multi-reader hardware, no x86 embedded worker,
+  no PIN and no signing.
+* Persistent cache remains disabled; the extraction stage is temporary.

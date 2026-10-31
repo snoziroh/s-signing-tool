@@ -78,6 +78,25 @@ export function useUsbWatcher() {
       useUsb.getState().set(readers);
     };
 
+    // Tokens that show only their virtual CD-ROM raise no PC/SC event, so their drive is polled.
+    // The poll reads the PnP topology only; the costly extraction runs once per plug-in.
+    let drives: string[] | null = null;
+    const pollDrives = () =>
+      invoke<string[]>("readerless_tokens")
+        .then((names) => {
+          if (disposed) return;
+          const key = [...names].sort().join("|");
+          if (drives !== null && key !== [...drives].sort().join("|")) {
+            for (const n of names) if (!drives.includes(n)) toast.ok("Đã cắm USB token", shortName(n));
+            for (const n of drives) if (!names.includes(n)) toast.info("Đã rút USB token", shortName(n));
+          }
+          if (drives === null || key !== [...drives].sort().join("|")) qc.invalidateQueries({ queryKey: keys.middleware });
+          drives = names;
+        })
+        .catch(() => {});
+    pollDrives();
+    const drivesTimer = setInterval(pollDrives, 4000);
+
     invoke<Reader[]>("token_status")
       .then((r) => {
         if (!disposed && previous === null) {
@@ -96,6 +115,7 @@ export function useUsbWatcher() {
     return () => {
       disposed = true;
       clearTimeout(refreshTimer);
+      clearInterval(drivesTimer);
       unlisten?.();
     };
   }, [qc]);

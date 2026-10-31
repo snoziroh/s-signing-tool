@@ -38,9 +38,9 @@ export function Dialog({
           {isDismissable && <Modal.CloseTrigger aria-label="Đóng" />}
           <Modal.Header>
             <Modal.Heading>{title}</Modal.Heading>
-            {description && <p className="text-[13px] text-muted">{description}</p>}
+            {description && <p className="text-sm text-muted">{description}</p>}
           </Modal.Header>
-          {children && <Modal.Body className="text-[13px]">{children}</Modal.Body>}
+          {children && <Modal.Body className="text-sm">{children}</Modal.Body>}
           {footer && <Modal.Footer>{footer}</Modal.Footer>}
         </Modal.Dialog>
       </Modal.Container>

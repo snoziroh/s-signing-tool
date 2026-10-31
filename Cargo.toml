@@ -8,6 +8,11 @@ description = "Công cụ hỗ trợ ký số sử dụng USB Token"
 # Library crate name (kept stable across the DigiCore API).
 name = "digicore_signing"
 
+[[bin]]
+# Isolated x64 PKCS#11/evidence worker. Packaged next to the application.
+name = "digicore-token-worker"
+path = "src/bin/token_worker.rs"
+
 [features]
 default = []
 # Native-only diagnostic build: provider selection never falls back to vendor
@@ -41,7 +46,19 @@ x509-parser = "0.18.1"
 zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Properties",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_LibraryLoader",
+] }
 
 [dev-dependencies]
 # Independent parser for checking signed PDFs in tests.

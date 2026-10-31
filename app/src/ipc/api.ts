@@ -107,6 +107,98 @@ export interface UnifiedStatus {
   errors: string[];
 }
 
+export type MiddlewareSource = "usb_embedded" | "digi_core_bundled" | "system_installed";
+
+export type ProgressionStep =
+  | "usb_token_detected"
+  | "virtual_cd_rom_identified"
+  | "embedded_installer_found"
+  | "middleware_verified"
+  | "pkcs11_initialized"
+  | "certificates_discovered"
+  | "certificate_selection_available"
+  | "fallback_bundled"
+  | "fallback_installed"
+  | "unsupported";
+
+export type StepState = "pending" | "done" | "failed" | "skipped";
+
+export interface ProgressStep {
+  step: ProgressionStep;
+  state: StepState;
+  detail: string;
+}
+
+export interface MiddlewareCertificate {
+  fingerprintSha256: string;
+  subject: string;
+  serial: string;
+  keyIdHex: string;
+  hasPrivateKey: boolean;
+}
+
+export interface MiddlewareAttempt {
+  source: MiddlewareSource;
+  ok: boolean;
+  detail: string;
+}
+
+/** One reader after the USB-embedded → bundled → installed fallback walk. */
+export interface MiddlewareStatus {
+  reader: string;
+  /** Token that shows only a virtual CD-ROM or disk: found from the drive, not from a PC/SC reader. */
+  readerless: boolean;
+  source: MiddlewareSource | null;
+  sourceLabel: string | null;
+  status: string;
+  connected: boolean;
+  progression: ProgressStep[];
+  certificates: MiddlewareCertificate[];
+  installer: { path: string; sha256: string; trusted: boolean; signature: { status: string; signerSubject: string | null } } | null;
+  selectedModule: { path: string; sha256: string; architecture: string; archivePath: string } | null;
+  attempts: MiddlewareAttempt[];
+  errors: string[];
+  legacyInProcessPath: boolean;
+  /** Setup packages on the token's own volume: identified from the disk, never run. */
+  setup: SetupInventory | null;
+}
+
+export type SetupPackageKind = "installer" | "executable" | "driver_info" | "script" | "archive";
+
+export type InstallerFormat = "windows_installer" | "app_package" | "nsis" | "inno_setup" | "install_shield" | "pe" | "unknown";
+
+/** Serialized as "valid", "unsigned", `{ invalid: code }` or `{ unavailable: reason }`. */
+export type SignatureStatus = "valid" | "unsigned" | { invalid: number } | { unavailable: string };
+
+export interface Authenticode {
+  status: SignatureStatus;
+  signerSubject: string | null;
+  catalogSignature: boolean;
+}
+
+export interface SetupPackage {
+  /** Path relative to the volume root, for example `Setup\setup.exe`. */
+  name: string;
+  path: string;
+  kind: SetupPackageKind;
+  launchedByAutorun: boolean;
+  size: number;
+  sha256: string | null;
+  format: InstallerFormat | null;
+  architecture: string | null;
+  signature: Authenticode;
+}
+
+/** Read-only listing of a token's own volume. Nothing on it is run, extracted or trusted from here. */
+export interface SetupInventory {
+  drive: string;
+  capacityBytes: number | null;
+  skipped: string | null;
+  autorun: { open: string | null; label: string | null } | null;
+  packages: SetupPackage[];
+  truncated: boolean;
+}
+
 export interface SignatureTemplate {
   name: string;
   /** 0 image and text, 1 image only, 2 text only */
@@ -244,6 +336,8 @@ export const api = {
   offlineStatus: (path: string) => invoke<string>("offline_status", { path }),
   tokenDevices: () => invoke<TokenDevice[]>("token_devices"),
   providerStatus: () => invoke<UnifiedStatus>("provider_status"),
+  middlewareStatus: () => invoke<MiddlewareStatus[]>("middleware_status"),
+  readerlessTokens: () => invoke<string[]>("readerless_tokens"),
   activity: () => invoke<ActivityEntry[]>("activity_list"),
   clearActivity: () => invoke<void>("activity_clear"),
   esignPending: () => invoke<BrowserSignPrompt | null>("esign_pending"),

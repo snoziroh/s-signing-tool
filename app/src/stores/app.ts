@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type Route = "sign" | "certificates" | "verify" | "history" | "services" | "tests" | "settings";
+export type Route = "sign" | "certificates" | "verify" | "history" | "services" | "settings" | "diagnostics" | "tests";
 /** "system" follows the OS. */
 export type Theme = "system" | "light" | "dark";
 
@@ -26,6 +26,10 @@ interface AppState {
   templateIndex: number | null;
   output: string;
   paletteOpen: boolean;
+  /** Sidebar "Nâng cao" group expanded. */
+  advancedOpen: boolean;
+  /** Sidebar collapsed to the icon rail by the user (narrow windows always use the rail). */
+  sidebarCollapsed: boolean;
   setRoute: (route: Route) => void;
   setTheme: (theme: Theme) => void;
   openFile: (path: string | null) => void;
@@ -37,6 +41,8 @@ interface AppState {
   setTemplateIndex: (index: number | null) => void;
   setOutput: (output: string) => void;
   setPaletteOpen: (open: boolean) => void;
+  setAdvancedOpen: (open: boolean) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 export const useApp = create<AppState>()(
@@ -54,7 +60,10 @@ export const useApp = create<AppState>()(
       templateIndex: null,
       output: "",
       paletteOpen: false,
-      setRoute: (route) => set({ route }),
+      advancedOpen: false,
+      sidebarCollapsed: false,
+      // Opening an advanced page also opens its sidebar group, so the selection stays visible.
+      setRoute: (route) => set((s) => ({ route, advancedOpen: s.advancedOpen || route === "diagnostics" || route === "tests" })),
       setTheme: (theme) => set({ theme }),
       openFile: (file) =>
         set((s) => ({
@@ -71,15 +80,26 @@ export const useApp = create<AppState>()(
       setTemplateIndex: (templateIndex) => set({ templateIndex }),
       setOutput: (output) => set({ output }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+      setAdvancedOpen: (advancedOpen) => set({ advancedOpen }),
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
     }),
     {
       name: "digicore-signing-tool-ui",
-      version: 3,
+      version: 4,
       // Only preferences survive restarts; the open document does not.
-      partialize: (s) => ({ theme: s.theme, recent: s.recent, zoom: s.zoom, mode: s.mode, certId: s.certId }),
-      // Version 2 stored Carbon theme names (white, g10, g90, g100).
+      partialize: (s) => ({
+        theme: s.theme,
+        recent: s.recent,
+        zoom: s.zoom,
+        mode: s.mode,
+        certId: s.certId,
+        advancedOpen: s.advancedOpen,
+        sidebarCollapsed: s.sidebarCollapsed,
+      }),
+      // Version 2 stored Carbon theme names (white, g10, g90, g100); version 4 only adds keys.
       migrate: (state, version) => {
         const s = (state ?? {}) as { theme?: string };
+        if (version >= 3) return s as AppState;
         const theme: Theme =
           version < 2 ? "system" : s.theme === "g90" || s.theme === "g100" ? "dark" : s.theme === "white" || s.theme === "g10" ? "light" : "system";
         return { ...s, theme } as AppState;

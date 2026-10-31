@@ -25,9 +25,53 @@ $started = Get-Date
 $vendorDll = Join-Path $root 'vendor/fpt-ca/fptca_v4.dll'
 $provenance = Join-Path $root 'vendor/fpt-ca/PROVENANCE.md'
 $expectedVendorHash = 'd5fbf36d2a586fbcd2df69c10183f9e15c82801cc5ced5d8f35e017f7579188e'
+$sevenZipDir = Join-Path $root 'packaging/7zip'
+$workerStage = Join-Path $root 'packaging/token-worker'
+$sevenZipFiles = @{
+  '7z.exe' = '94205cfc054dd3bbeb978905bc619a65b3f04e9e73bb2717841110b6f46d962e'
+  '7z.dll' = '78bf6b668d75801e3aa180b4ccb16e6d8395fba80dec8a065055bb6f8dfabb82'
+  'License.txt' = '519ac0a4bded9c18ea02e0afb71f663d8c47373bd9facd3ac96a79f51d77765d'
+}
 
 function Get-Sha256([string]$Path) {
   (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+}
+
+function Assert-SevenZip {
+  foreach ($name in $sevenZipFiles.Keys) {
+    $path = Join-Path $sevenZipDir $name
+    if (-not (Test-Path -LiteralPath $path)) {
+      throw "Bundled extractor is missing: $path"
+    }
+    $actual = Get-Sha256 $path
+    if ($actual -ne $sevenZipFiles[$name]) {
+      throw "Bundled extractor hash mismatch for ${name}: $actual"
+    }
+  }
+  $sourceOffer = Join-Path $sevenZipDir 'SOURCE-OFFER.md'
+  if (-not (Test-Path -LiteralPath $sourceOffer)) {
+    throw "Bundled extractor source offer is missing: $sourceOffer"
+  }
+  Write-Host "Bundled 7-Zip verified (app-local, licence and source offer present)."
+}
+
+function Prepare-TokenWorkers {
+  New-Item -ItemType Directory -Force -Path $workerStage | Out-Null
+  Invoke-Native { cargo build --release --bin digicore-token-worker } 'x64 token worker build'
+  $x64 = Join-Path $root 'target/release/digicore-token-worker.exe'
+  if (-not (Test-Path -LiteralPath $x64)) {
+    throw "x64 token worker was not produced: $x64"
+  }
+  Copy-Item -LiteralPath $x64 -Destination (Join-Path $workerStage 'digicore-token-worker.exe') -Force
+
+  $x86Manifest = Join-Path $root 'src/token/worker/Cargo.toml'
+  Invoke-Native { cargo build --release --target i686-pc-windows-msvc --manifest-path $x86Manifest } 'x86 token worker build'
+  $x86 = Join-Path $root 'src/token/worker/target/i686-pc-windows-msvc/release/digicore-signing-tool-token-worker.exe'
+  if (-not (Test-Path -LiteralPath $x86)) {
+    throw "x86 token worker was not produced: $x86"
+  }
+  Copy-Item -LiteralPath $x86 -Destination (Join-Path $workerStage 'digicore-signing-tool-token-x86.exe') -Force
+  Write-Host "Token workers staged in $workerStage"
 }
 
 # Native programs write progress to stderr; with ErrorActionPreference=Stop,
@@ -85,12 +129,16 @@ function Assert-InstallerContents([string]$Variant) {
     Write-Warning 'installer.nsi was not found; resource verification relies on the config check only.'
     return
   }
-  $matches = @(Select-String -Path $scripts.FullName -Pattern 'pkcs11|fptca' -ErrorAction SilentlyContinue)
+  $matches = @(Select-String -Path $scripts.FullName -Pattern 'pkcs11|fptca|7-Zip|token-worker' -ErrorAction SilentlyContinue)
   if ($Variant -eq 'native-only' -and $matches.Count -gt 0) {
-    throw "native-only installer references vendor middleware: $($matches[0].Line)"
+    throw "native-only installer references vendor middleware or workers: $($matches[0].Line)"
   }
-  if ($Variant -eq 'compatibility' -and $matches.Count -eq 0) {
-    Write-Warning 'compatibility installer does not contain the vendor module (no authorised DLL was bundled).'
+  if ($Variant -eq 'compatibility') {
+    foreach ($required in @('pkcs11', '7-Zip', 'token-worker')) {
+      if (-not ($matches | Where-Object { $_.Line -match [regex]::Escape($required) })) {
+        throw "compatibility installer does not reference the required resource '$required'."
+      }
+    }
   }
 }
 
@@ -106,6 +154,8 @@ if ($Variant -eq 'compatibility') {
   if ($provenanceText -notmatch [regex]::Escape($expectedVendorHash)) {
     throw 'PROVENANCE.md does not record the bundled vendor hash'
   }
+  Assert-SevenZip
+  Prepare-TokenWorkers
   $config = Join-Path $root 'packaging/variants/compatibility-vendor.conf.json'
   Write-Host "Building compatibility variant with $vendorDll ($actual)"
   $tauriArgs = @('--config', $config, '--bundles', 'nsis')

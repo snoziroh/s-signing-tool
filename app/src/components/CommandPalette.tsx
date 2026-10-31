@@ -1,8 +1,11 @@
 import { cn, Kbd, Modal } from "@heroui/react";
-import { CornerDownLeft, FolderOpen, Moon, Search, Sun, type LucideIcon } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CornerDownLeft, FolderOpen, Monitor, Moon, RefreshCw, Search, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApp, type Route } from "../stores/app";
-import { navGroups, settingsNav } from "./shell/nav";
+import { keys, scanCertificates } from "../queries";
+import { allNav } from "./shell/nav";
+import { normalize } from "./ui/Fields";
 import { pickPdf } from "./views/SignView";
 
 interface Command {
@@ -13,30 +16,42 @@ interface Command {
   run: () => void;
 }
 
-const normalize = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase();
-
 export function CommandPalette() {
   const app = useApp();
+  const qc = useQueryClient();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const go = (route: Route) => () => app.setRoute(route);
   const commands: Command[] = useMemo(
     () => [
-      { group: "Hành động", label: "Mở tệp PDF để ký", icon: FolderOpen, hint: "Ctrl O", run: () => pickPdf().then((p) => p && app.openFile(p)) },
-      ...[...navGroups.flatMap((g) => g.items), settingsNav].map((n) => ({
+      { group: "Hành động", label: "Mở tệp PDF để ký", icon: FolderOpen, hint: "Ctrl+O", run: () => pickPdf().then((p) => p && app.openFile(p)) },
+      {
+        group: "Hành động",
+        label: "Tìm lại chứng thư và USB token",
+        icon: RefreshCw,
+        run: () => {
+          scanCertificates(true).then((d) => {
+            qc.setQueryData(keys.certs, d);
+            qc.invalidateQueries({ queryKey: keys.tokens });
+            qc.invalidateQueries({ queryKey: keys.providers });
+            qc.invalidateQueries({ queryKey: keys.middleware });
+          });
+        },
+      },
+      ...allNav.map((n) => ({
         group: "Đi tới",
         label: n.label,
         icon: n.icon,
-        hint: n.route === "settings" ? "Ctrl ," : undefined,
+        hint: n.route === "settings" ? "Ctrl+," : n.hint,
         run: go(n.route),
       })),
       { group: "Giao diện", label: "Giao diện sáng", icon: Sun, run: () => app.setTheme("light") },
       { group: "Giao diện", label: "Giao diện tối", icon: Moon, run: () => app.setTheme("dark") },
+      { group: "Giao diện", label: "Giao diện theo hệ thống", icon: Monitor, run: () => app.setTheme("system") },
     ],
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const filtered = commands.filter((c) => normalize(`${c.group} ${c.label}`).includes(normalize(query)));
+  const filtered = commands.filter((c) => normalize(`${c.group} ${c.label} ${c.hint ?? ""}`).includes(normalize(query)));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,6 +91,10 @@ export function CommandPalette() {
               <Search className="size-4 shrink-0 text-muted" />
               <input
                 autoFocus
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="palette-list"
+                aria-activedescendant={filtered[index] ? `cmd-${index}` : undefined}
                 aria-label="Tìm lệnh"
                 placeholder="Gõ lệnh hoặc tìm chức năng…"
                 className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted"
@@ -91,34 +110,35 @@ export function CommandPalette() {
                 }}
               />
             </div>
-            <div role="listbox" aria-label="Lệnh" className="max-h-[22rem] overflow-y-auto p-1.5">
+            <div id="palette-list" role="listbox" aria-label="Lệnh" className="max-h-[22rem] overflow-y-auto p-1.5">
               {filtered.map((c, i) => {
                 const Ico = c.icon;
                 const first = i === 0 || filtered[i - 1].group !== c.group;
                 return (
                   <div key={c.label}>
-                    {first && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">{c.group}</div>}
+                    {first && <div className="px-2.5 pt-2 pb-1 text-xs font-medium text-muted">{c.group}</div>}
                     <div
+                      id={`cmd-${i}`}
                       role="option"
                       aria-selected={i === index}
                       ref={i === index ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
                       className={cn(
-                        "flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
-                        i === index ? "bg-default text-foreground" : "text-foreground/80",
+                        "flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm",
+                        i === index ? "bg-row-selected text-foreground" : "text-foreground/85",
                       )}
                       onMouseMove={() => setIndex(i)}
                       onClick={() => run(c)}
                     >
                       <Ico className={cn("size-4 shrink-0", i === index ? "text-accent" : "text-muted")} />
                       <span className="truncate">{c.label}</span>
-                      {c.hint && <span className="ml-auto font-mono text-[11px] text-muted">{c.hint}</span>}
+                      {c.hint && <span className="ml-auto shrink-0 pl-3 text-xs text-muted">{c.hint}</span>}
                     </div>
                   </div>
                 );
               })}
-              {filtered.length === 0 && <div className="px-3 py-8 text-center text-[13px] text-muted">Không có lệnh phù hợp</div>}
+              {filtered.length === 0 && <div className="px-3 py-8 text-center text-sm text-muted">Không có lệnh phù hợp</div>}
             </div>
-            <div className="flex items-center gap-4 border-t border-separator bg-surface-secondary/60 px-4 py-2 text-[11px] text-muted">
+            <div className="flex items-center gap-4 border-t border-separator bg-surface-secondary/60 px-4 py-2 text-xs text-muted">
               <span className="flex items-center gap-1.5">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd>

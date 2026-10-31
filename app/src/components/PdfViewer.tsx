@@ -2,11 +2,10 @@
 // pixel ratio for crisp text. Clicking a page places the signature stamp.
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { nudge, STAMP_H, STAMP_W } from "../lib/placement";
 import { useApp, type Placement } from "../stores/app";
 
-/** Stamp size in PDF points; must match src-tauri/src/stamp.rs. */
-export const STAMP_W = 230;
-export const STAMP_H = 95;
+export { STAMP_H, STAMP_W };
 
 function Page({
   doc,
@@ -103,8 +102,19 @@ function Page({
       {here && (
         <div
           className="stamp"
+          role="button"
+          tabIndex={0}
+          aria-label={`Chữ ký trên trang ${index + 1}. Dùng phím mũi tên để di chuyển, Shift để đi xa hơn`}
           style={{ left: here.x * width, top: here.y * height, width: stampW, height: stampH }}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            // Keyboard alternative to dragging: 1% steps (5% with Shift), clamped like a drag.
+            const step = e.shiftKey ? 0.05 : 0.01;
+            const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+            if (!d) return;
+            e.preventDefault();
+            onPlace(nudge(here, d[0], d[1], stampW / width, stampH / height));
+          }}
           onPointerDown={(e) => {
             // Drag the stamp; position stays inside the page.
             e.stopPropagation();
@@ -144,7 +154,8 @@ export function PdfViewer({
   doc: PDFDocumentProxy;
   stamp: (scale: number) => ReactNode;
   onPageChange: (page: number) => void;
-  scrollTo: number | null;
+  /** A new object scrolls again, even to the same page. */
+  scrollTo: { page: number } | null;
 }) {
   const { zoom, placement, setPlacement } = useApp();
   const scroller = useRef<HTMLDivElement>(null);
@@ -164,12 +175,12 @@ export function PdfViewer({
 
   useEffect(() => {
     if (!scrollTo || !scroller.current) return;
-    const el = scroller.current.querySelectorAll("[data-page]")[scrollTo - 1] as HTMLElement | undefined;
+    const el = scroller.current.querySelectorAll("[data-page]")[scrollTo.page - 1] as HTMLElement | undefined;
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [scrollTo]);
 
   return (
-    <div ref={scroller} className="pdf-canvas min-h-0 flex-1 overflow-auto">
+    <div ref={scroller} className="pdf-canvas min-h-0 flex-1 overflow-auto" aria-label="Xem trước tài liệu" role="region">
       <div className="flex flex-col items-center gap-10 px-12 pt-8 pb-12">
         {Array.from({ length: doc.numPages }, (_, i) => (
           <div key={i} data-page={i + 1}>

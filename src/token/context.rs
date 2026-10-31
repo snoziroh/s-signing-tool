@@ -17,6 +17,9 @@ pub fn context(module: &Path) -> Result<Pkcs11, Box<dyn std::error::Error + Send
     if !module.is_absolute() || !module.is_file() {
         return Err("PKCS#11 module must be an absolute path to an existing vendor library".into());
     }
+    if crate::token::embedded::is_embedded_path(module) {
+        return Err("embedded middleware must be loaded in an isolated worker".into());
+    }
     let key = module.canonicalize()?;
     let mut contexts = contexts()
         .lock()

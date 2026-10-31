@@ -1,4 +1,4 @@
-use super::worker_protocol::{self, SecretPin, SignDigestRequest};
+use super::worker_protocol::{self, SecretPin, SignDigestRequest, WorkerEvidence};
 use crate::crypto::{Algorithm, certificate};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
@@ -29,22 +29,57 @@ impl Drop for Process {
     }
 }
 
+fn find_worker(executable_name: &str) -> Option<PathBuf> {
+    if let Some(configured) = std::env::var_os("DIGICORE_TOKEN_WORKER") {
+        let path = PathBuf::from(configured);
+        if path.is_absolute() && path.is_file() {
+            return Some(path);
+        }
+    }
+    let current = std::env::current_exe().ok()?;
+    let mut directories = Vec::new();
+    if let Some(directory) = current.parent() {
+        directories.push(directory.to_path_buf());
+        directories.push(directory.join("resources").join("token-worker"));
+        if let Some(parent) = directory.parent() {
+            directories.push(parent.to_path_buf());
+        }
+    }
+    directories
+        .into_iter()
+        .map(|directory| directory.join(executable_name))
+        .find(|path| path.is_absolute() && path.is_file())
+}
+
 impl WorkerClient {
+    /// Returns an isolated worker for this module. A module that matches the
+    /// running process uses `digicore-token-worker.exe`; an x86 module under an
+    /// x64 host uses the existing 32-bit worker. `None` means no worker binary
+    /// was packaged; callers must not silently load the module in-process.
     pub fn for_module(module: &Path) -> Result<Option<Self>> {
-        if !cfg!(all(windows, target_arch = "x86_64")) || pe_machine(module)? != 0x014c {
+        let machine = pe_machine(module)?;
+        if cfg!(all(windows, target_arch = "x86_64")) && machine == 0x014c {
+            let Some(executable) = find_worker("digicore-signing-tool-token-x86.exe") else {
+                return Err(
+                    "32-bit token requires digicore-signing-tool-token-x86.exe beside the application"
+                        .into(),
+                );
+            };
+            if pe_machine(&executable)? != 0x014c {
+                return Err("token worker is not a 32-bit Windows executable".into());
+            }
+            return Ok(Some(Self::new(&executable, module)?));
+        }
+        let matches_process = matches!(
+            (machine, std::env::consts::ARCH),
+            (0x8664, "x86_64") | (0x014c, "x86") | (0xaa64, "aarch64")
+        );
+        if !matches_process {
             return Ok(None);
         }
-        let executable =
-            std::env::current_exe()?.with_file_name("digicore-signing-tool-token-x86.exe");
-        if !executable.is_file() {
-            return Err(
-                "32-bit token requires digicore-signing-tool-token-x86.exe beside the application"
-                    .into(),
-            );
-        }
-        if pe_machine(&executable)? != 0x014c {
-            return Err("token worker is not a 32-bit Windows executable".into());
-        }
+        let Some(executable) = find_worker("digicore-token-worker.exe") else {
+            return Ok(None);
+        };
         Ok(Some(Self::new(&executable, module)?))
     }
 
@@ -66,6 +101,7 @@ impl WorkerClient {
         &self,
         mode: &str,
         slot: Option<u64>,
+        extra: Option<&str>,
         input: Option<Zeroizing<Vec<u8>>>,
         timeout: Duration,
         maximum_output: usize,
@@ -83,6 +119,9 @@ impl WorkerClient {
             .stderr(Stdio::null());
         if let Some(slot) = slot {
             command.arg(slot.to_string());
+        }
+        if let Some(extra) = extra {
+            command.arg(extra);
         }
         #[cfg(windows)]
         {
@@ -148,6 +187,7 @@ impl WorkerClient {
             "probe-token",
             None,
             None,
+            None,
             Duration::from_secs(8),
             4 * 1024 * 1024,
         )?;
@@ -163,6 +203,7 @@ impl WorkerClient {
             "probe-cert",
             Some(slot),
             None,
+            None,
             Duration::from_secs(8),
             4 * 1024 * 1024,
         )?;
@@ -171,6 +212,33 @@ impl WorkerClient {
             return Err("invalid token worker certificate inventory".into());
         }
         Ok(value)
+    }
+
+    /// Debug-only fault injection hook used by the worker boundary tests.
+    #[cfg(debug_assertions)]
+    pub fn run_test_mode(&self, mode: &str, timeout: Duration) -> Result<Vec<u8>> {
+        self.execute(mode, None, None, None, timeout, 1024)
+    }
+
+    /// Rich evidence from a worker that actually loaded `expected_sha256`.
+    /// The caller must still compare the returned path and both hashes with the
+    /// file it selected; this method only enforces the transport.
+    pub fn evidence(&self, expected_sha256: &str) -> Result<WorkerEvidence> {
+        if expected_sha256.len() != 64
+            || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("invalid expected module SHA-256".into());
+        }
+        let output = self.execute(
+            "probe-evidence",
+            None,
+            Some(expected_sha256),
+            None,
+            Duration::from_secs(15),
+            4 * 1024 * 1024,
+        )?;
+        let evidence: WorkerEvidence = serde_json::from_slice(&output)?;
+        Ok(evidence)
     }
 
     pub fn sign_digest(
@@ -218,6 +286,7 @@ impl WorkerClient {
         drop(body);
         let output = self.execute(
             "sign-digest",
+            None,
             None,
             Some(frame),
             Duration::from_secs(30),

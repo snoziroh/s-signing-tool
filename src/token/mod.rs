@@ -17,3 +17,7 @@ pub mod native_certificate;
 pub mod native_transport;
 pub mod provider;
 pub mod scp01;
+
+pub mod embedded;
+pub mod middleware;
+pub mod pe;
