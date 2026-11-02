@@ -14,6 +14,19 @@ fn contexts() -> &'static Mutex<HashMap<PathBuf, Pkcs11>> {
 }
 
 pub fn context(module: &Path) -> Result<Pkcs11, Box<dyn std::error::Error + Send + Sync>> {
+    if crate::token::embedded::is_embedded_path(module) {
+        return Err("embedded middleware must be loaded in an isolated worker".into());
+    }
+    open_context(module)
+}
+
+/// Worker-only: opens the context of a module that the isolated worker process
+/// loads. The in-process guard in `context` does not apply inside that process.
+pub fn worker_context(module: &Path) -> Result<Pkcs11, Box<dyn std::error::Error + Send + Sync>> {
+    open_context(module)
+}
+
+fn open_context(module: &Path) -> Result<Pkcs11, Box<dyn std::error::Error + Send + Sync>> {
     if !module.is_absolute() || !module.is_file() {
         return Err("PKCS#11 module must be an absolute path to an existing vendor library".into());
     }

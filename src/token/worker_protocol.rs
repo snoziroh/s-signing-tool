@@ -38,6 +38,58 @@ pub struct SignDigestRequest {
     pub pin: Option<SecretPin>,
 }
 
+/// Evidence is produced only by the worker that actually loaded the module.
+/// The parent must re-check the path and hash against the file it selected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct WorkerEvidence {
+    pub protocol: u32,
+    pub worker_architecture: String,
+    pub module_path: String,
+    pub module_sha256_before: String,
+    pub module_sha256_after: String,
+    pub architecture: String,
+    pub pe_machine: u16,
+    pub function_list_loaded: bool,
+    pub initialized: bool,
+    pub slots: Vec<EvidenceSlot>,
+    pub token: Option<EvidenceToken>,
+    pub certificates: Vec<EvidenceCertificate>,
+    pub finalized: bool,
+    pub elapsed_ms: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EvidenceSlot {
+    pub slot: u64,
+    pub token_present: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EvidenceToken {
+    pub slot: u64,
+    pub label: String,
+    pub manufacturer: String,
+    pub model: String,
+    pub serial: String,
+    pub login_required: bool,
+    pub protected_authentication_path: bool,
+    pub user_pin_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EvidenceCertificate {
+    pub slot: u64,
+    pub id_hex: String,
+    pub label: String,
+    pub der_base64: String,
+    pub fingerprint_sha256: String,
+}
+
 pub fn read_frame(mut input: impl Read) -> std::io::Result<Zeroizing<Vec<u8>>> {
     let mut header = [0; 4];
     input.read_exact(&mut header)?;

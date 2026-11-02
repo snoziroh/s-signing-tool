@@ -2,15 +2,33 @@
 mod context;
 #[path = "../../../crypto/mod.rs"]
 pub mod crypto;
+#[path = "../../embedded/worker.rs"]
+pub mod embedded_worker;
 #[path = "../../loader.rs"]
-mod loader;
+pub mod loader;
+#[path = "../../pe.rs"]
+pub mod pe;
 #[path = "../../pkcs11.rs"]
 pub mod pkcs11;
 #[path = "../../worker_protocol.rs"]
 pub mod worker_protocol;
 
 pub mod token {
-    pub use crate::context::context;
+    pub use crate::context::{context, worker_context};
+    pub use crate::loader;
+    pub use crate::pe;
+    pub use crate::worker_protocol;
+
+    pub mod embedded {
+        pub use crate::embedded_worker as worker;
+
+        /// The x86 worker is the isolated process, so it accepts every module
+        /// path it is explicitly given. The guard exists in the desktop
+        /// process; it must not reject the worker's own staging path.
+        pub fn is_embedded_path(_path: &std::path::Path) -> bool {
+            false
+        }
+    }
 }
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -26,9 +44,21 @@ fn run() -> Result<(), Box<dyn Error>> {
         println!(
             "{}",
             serde_json::json!({"protocol": 1, "architecture": std::env::consts::ARCH,
-                "capabilities": ["probe-token", "probe-cert", "sign-digest"]})
+                "capabilities": ["probe-token", "probe-cert", "probe-evidence", "sign-digest"]})
         );
         return Ok(());
+    }
+    if mode == "probe-evidence" {
+        let module = arguments.next().ok_or("missing module path")?;
+        let expected = arguments.next().ok_or("missing module SHA-256")?;
+        if arguments.next().is_some() {
+            return Err("unexpected worker arguments".into());
+        }
+        let arguments = vec![
+            module.to_string_lossy().into_owned(),
+            expected.to_string_lossy().into_owned(),
+        ];
+        std::process::exit(token::embedded::worker::run(&arguments));
     }
     if mode != "probe-token" && mode != "probe-cert" && mode != "sign-digest" {
         return Err("unsupported worker operation".into());

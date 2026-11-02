@@ -162,7 +162,7 @@ impl CtsignService {
         let address = listener.local_addr().map_err(|e| e.to_string())?;
         let (shutdown, stopped) = tokio::sync::oneshot::channel::<()>();
         let server = self.runtime.spawn(
-            axum::serve(listener, api::router(self.state.clone()))
+            axum::serve(listener, api::router(self.state.clone(), address.port()))
                 .with_graceful_shutdown(async {
                     let _ = stopped.await;
                 })

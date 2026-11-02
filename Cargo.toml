@@ -8,12 +8,24 @@ description = "Công cụ hỗ trợ ký số sử dụng USB Token"
 # Library crate name (kept stable across the DigiCore API).
 name = "digicore_signing"
 
+[[bin]]
+# Isolated x64 PKCS#11/evidence worker. Packaged next to the application.
+name = "digicore-token-worker"
+path = "src/bin/token_worker.rs"
+
+[features]
+default = []
+# Native-only diagnostic build: provider selection never falls back to vendor
+# middleware unless DIGICORE_ALLOW_VENDOR_FALLBACK=1 is set explicitly.
+native-only = []
+
 [dependencies]
 anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
 chrono = "0.4"
 cryptoki = "0.12.1"
+des = "0.9"
 flate2 = "1"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -34,7 +46,19 @@ x509-parser = "0.18.1"
 zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Properties",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_LibraryLoader",
+] }
 
 [dev-dependencies]
 # Independent parser for checking signed PDFs in tests.

@@ -537,9 +537,9 @@ pub fn open_token(
     key_id: &[u8],
     pin: Option<&str>,
 ) -> Result<Identity> {
-    if let Some(client) = crate::token::remote::WorkerClient::for_module(module)
-        .map_err(|error| anyhow::anyhow!(error.to_string()))?
-    {
+    let worker = crate::token::remote::WorkerClient::for_module(module)
+        .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    if let Some(client) = worker {
         let tokens = client
             .tokens()
             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
@@ -598,6 +598,13 @@ pub fn open_token(
                 pin,
             },
         });
+    }
+    // An extracted or cached middleware payload must never be loaded into the
+    // desktop process. The worker branch above is its only permitted route.
+    if crate::token::embedded::is_embedded_path(module) {
+        anyhow::bail!(
+            "embedded middleware must be loaded in an isolated worker; no worker is available"
+        );
     }
     let pkcs11 = crate::token::context(module).map_err(|e| anyhow::anyhow!(e))?;
     let slot = pkcs11

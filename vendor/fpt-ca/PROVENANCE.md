@@ -1,4 +1,4 @@
-﻿# FPT CA PKCS#11 module — provenance (DSA-0007)
+# FPT CA PKCS#11 module — provenance (DSA-0007)
 
 | Field | Value |
 |---|---|
@@ -10,5 +10,6 @@
 | Extraction date | 2026-10-30 |
 | Loaded from | `pkcs11/` beside the application executable only |
 | Not included | drivers (.inf/.cat/.sys), installers, fptca_v4_s.dll, x86 module |
+| Version control | **not committed** (`.gitignore`: `vendor/**/*.dll`); keep a local copy only for an authorised compatibility bundle |
 
 Evidence (read-only, no PIN): `digicore-signing-tool probe-token` returned 1 token (login_required=true, PIN not locked); `probe-cert` returned 2 certificates. Authenticated signing and independent validation are NOT yet tested.

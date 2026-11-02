@@ -21,6 +21,18 @@
 # Analysis material of third-party apps must never be committed
 /evidence/
 
+# Token worker binaries are built by scripts/build-variant.ps1; they are
+# packaging inputs, not source files.
+/packaging/token-worker/*.exe
+
+# Proprietary vendor middleware: never committed. A local copy is required only
+# for the compatibility bundle, and only where redistribution is authorised.
+/vendor/**/*.dll
+/vendor/**/*.exe
+/vendor/**/*.sys
+/vendor/**/*.inf
+/vendor/**/*.cat
+
 # Logs
 *.log
 
@@ -40,11 +52,15 @@ desktop.ini
 /SOUL.md
 /IDENTITY.md
 /USER.md
-/docs/
+/docs/*
+!/docs/native-engine/
 /reports/
 /memory/
 /agent/
 /rustup-init.ps1
+# M4+ research workspace: third-party source, build trees, diagnostic binaries,
+# traffic traces. Never part of the shipped application and never committed.
+/.m4-research/
 /scripts/digicore/
 /tests/digicore/
 /config/digicore/

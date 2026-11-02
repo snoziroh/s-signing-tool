@@ -22,7 +22,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 pub const ADDRESS: &str = "127.0.0.1:32001";
 
-pub fn router(state: SigningState) -> Router {
+pub fn router(state: SigningState, port: u16) -> Router {
     Router::new()
         .fallback(any(dispatch))
         .with_state(state)
@@ -52,6 +52,75 @@ pub fn router(state: SigningState) -> Router {
             },
         ))
         .layer(middleware::from_fn(record_call))
+        // Origin stays open for the legacy invoice portals, so the local API is
+        // guarded against DNS rebinding instead: a browser reaches this server by
+        // 127.0.0.1/localhost, whereas a rebound attacker domain still sends its own
+        // name in Host. Foreign hosts are rejected before any routing or approval.
+        // Requests without a Host header are refused too; every HTTP/1.1 client,
+        // including the legacy portals, sends one.
+        .layer(middleware::from_fn(
+            move |request: Request, next: middleware::Next| async move {
+                // Exactly one loopback Host of this listener, and never the
+                // opaque "null" origin a sandboxed frame or file:// page sends.
+                // Both checks run before routing or approval.
+                if is_local_host_header(request.headers(), port)
+                    && !has_null_origin(request.headers())
+                {
+                    next.run(request).await
+                } else {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({"status": 403, "message": "Host hoặc Origin không được phép"})),
+                    )
+                        .into_response()
+                }
+            },
+        ))
+}
+
+/// True only for exactly one `Host` header naming this listener's loopback port.
+/// Duplicate Host headers are a request-smuggling and rebinding signal, not a
+/// legitimate client.
+fn is_local_host_header(headers: &HeaderMap, port: u16) -> bool {
+    let mut values = headers.get_all(header::HOST).iter();
+    let Some(value) = values.next().and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    values.next().is_none() && is_local_host(Some(value), port)
+}
+
+/// `Origin: null` identifies a sandboxed frame, a `file://` page or a redirected
+/// form. No supported portal sends it, so it is refused.
+fn has_null_origin(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ORIGIN)
+        .iter()
+        .any(|value| value.as_bytes().eq_ignore_ascii_case(b"null"))
+}
+
+/// Signing requests must be JSON. A cross-site HTML form can only send
+/// form/text/plain, so this blocks that class of request while every supported
+/// portal (which posts JSON) keeps working.
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let Some(value) = values.next().and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    values.next().is_none()
+        && value
+            .split(';')
+            .next()
+            .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// Accepts only the loopback names of this listener's port. Host names are
+/// case-insensitive and may carry the port the client connected to.
+fn is_local_host(value: Option<&str>, port: u16) -> bool {
+    let Some(value) = value else { return false };
+    let value = value.trim();
+    ["127.0.0.1", "localhost", "[::1]"]
+        .iter()
+        .any(|host| value.eq_ignore_ascii_case(&format!("{host}:{port}")))
 }
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -163,6 +232,13 @@ async fn dispatch(
             Json(result).into_response()
         }
         ("hubclient", "signhash") => {
+            if !is_json_content_type(&headers) {
+                return (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    Json(json!({"status": 415, "message": "Yêu cầu ký phải dùng Content-Type: application/json"})),
+                )
+                    .into_response();
+            }
             if !state.api_signing_enabled.load(Ordering::SeqCst) {
                 return Json(Response::<Value>::error(
                     403,
@@ -202,6 +278,13 @@ async fn dispatch(
         ))
         .into_response(),
         ("hubclient", "signpdf") => {
+            if !is_json_content_type(&headers) {
+                return (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    Json(json!({"status": 415, "message": "Yêu cầu ký phải dùng Content-Type: application/json"})),
+                )
+                    .into_response();
+            }
             if !state.api_signing_enabled.load(Ordering::SeqCst) {
                 return Json(Response::<Value>::error(
                     403,
@@ -281,5 +364,75 @@ fn approved<T>(
     }) {
         Ok(response) => response,
         Err(_) => Response::error(403, "Người dùng chưa chấp thuận hoặc yêu cầu đã hết hạn"),
+    }
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(*name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn only_loopback_hosts_of_the_listening_port_are_accepted() {
+        assert!(is_local_host(Some("127.0.0.1:32001"), 32001));
+        assert!(is_local_host(Some("LOCALHOST:32001"), 32001));
+        assert!(is_local_host(Some("[::1]:32001"), 32001));
+        // DNS rebinding: the browser reaches 127.0.0.1 but keeps the attacker name.
+        assert!(!is_local_host(Some("attacker.example:32001"), 32001));
+        assert!(!is_local_host(Some("127.0.0.1:32002"), 32001));
+        assert!(!is_local_host(Some("127.0.0.1"), 32001));
+        assert!(!is_local_host(None, 32001));
+    }
+
+    #[test]
+    fn a_duplicated_host_header_is_refused() {
+        assert!(is_local_host_header(
+            &headers(&[("host", "127.0.0.1:32001")]),
+            32001
+        ));
+        assert!(!is_local_host_header(
+            &headers(&[("host", "127.0.0.1:32001"), ("host", "attacker.example")]),
+            32001
+        ));
+        assert!(!is_local_host_header(&headers(&[]), 32001));
+    }
+
+    #[test]
+    fn a_null_origin_is_refused() {
+        assert!(has_null_origin(&headers(&[("origin", "null")])));
+        assert!(has_null_origin(&headers(&[("origin", "NULL")])));
+        assert!(!has_null_origin(&headers(&[(
+            "origin",
+            "https://thuedientu.gdt.gov.vn"
+        )])));
+        assert!(!has_null_origin(&headers(&[])));
+    }
+
+    #[test]
+    fn signing_requests_require_a_single_json_content_type() {
+        assert!(is_json_content_type(&headers(&[(
+            "content-type",
+            "application/json"
+        )])));
+        assert!(is_json_content_type(&headers(&[(
+            "content-type",
+            "Application/JSON; charset=utf-8"
+        )])));
+        // A cross-site HTML form can send these but not application/json.
+        for value in ["text/plain", "application/x-www-form-urlencoded"] {
+            assert!(!is_json_content_type(&headers(&[("content-type", value)])));
+        }
+        assert!(!is_json_content_type(&headers(&[])));
+        assert!(!is_json_content_type(&headers(&[
+            ("content-type", "application/json"),
+            ("content-type", "text/plain"),
+        ])));
     }
 }

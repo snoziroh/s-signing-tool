@@ -1,393 +1,338 @@
-import { Button, cn, Spinner } from "@heroui/react";
+import { Alert, Button, cn, Spinner, Tabs } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { BadgeCheck, ChevronDown, Copy, FileKey, Lock, Plus, RefreshCw, Usb } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { api, isTauri, type Certificate, type TokenDevice } from "../../ipc/api";
-import { caBrand, caBrands, issuerLabel, supportLabel, tokenBrand, type Brand, type Support } from "../../lib/brands";
-import { useScan } from "../../lib/scan";
-import { shortName, useUsb, type Reader } from "../../lib/usb";
-import { keys, useCertificates, useTokenDevices } from "../../queries";
+import { BadgeCheck, Check, Copy, FileKey, Lock, PenLine, Plus, RefreshCw, SearchX, Usb } from "lucide-react";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { api, isTauri, type Certificate } from "../../ipc/api";
+import { caBrand, tokenBrand } from "../../lib/brands";
+import { deviceStages, deviceSummary, tokenProgress, type DeviceEntry } from "../../lib/devices";
+import { useDevices } from "../../lib/useDevices";
+import { keys, useCertificates, useRescanMiddleware } from "../../queries";
 import { useApp } from "../../stores/app";
-import { BrandMark, logo, WindowsIcon } from "../BrandMark";
-import { daysLeft, formatDate, validity } from "../CertCard";
+import { BrandMark, WindowsIcon } from "../BrandMark";
+import { certName, daysLeft, formatDate, pinNote, sourceLabel, validity } from "../CertCard";
 import { Page } from "../Page";
 import { toast } from "../Toasts";
 import { Dialog } from "../ui/Dialog";
-import { SecretInput, TextInput } from "../ui/Fields";
+import { normalize, SearchInput, SecretInput, TextInput } from "../ui/Fields";
 import { IconButton } from "../ui/IconButton";
-import { Panel, PanelNote, Section } from "../ui/Section";
+import { Panel } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
-import { StatusChip, type Tone } from "../ui/StatusChip";
+import { Stages } from "../ui/Stages";
+import { EmptyState, LoadingState } from "../ui/States";
+import { StatusChip } from "../ui/StatusChip";
 
-const groups: {
-  key: string;
-  title: string;
-  desc: string;
-  match: (c: Certificate) => boolean;
-}[] = [
-  {
-    key: "store",
-    title: "Kho chứng thư Windows",
-    desc: "Chứng thư token đã đăng ký vào Windows. Windows hỏi PIN khi ký.",
-    match: (c) => c.source === "store",
-  },
-  {
-    key: "file",
-    title: "Tệp chứng thư",
-    desc: "Nạp từ tệp P12/PFX trong phiên này; không lưu lại.",
-    match: (c) => c.source === "file",
-  },
-];
+type SourceFilter = "all" | "token" | "store" | "file";
 
-const cols = "grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_7.5rem_8rem_1rem]";
+const sourceGroup = (c: Certificate): Exclude<SourceFilter, "all"> => (c.source === "store" ? "store" : c.source === "file" ? "file" : "token");
 
-function Tag({ children }: { children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1 rounded-md bg-default px-1.5 py-px text-[11px] font-medium text-muted">{children}</span>;
-}
-
-function Details({ cert }: { cert: Certificate }) {
-  const rows: [string, string][] = [
-    ["Tổ chức", cert.fields.organization],
-    ["Email", cert.fields.email],
-    ["Đơn vị cấp", cert.issuer],
-    ["Hiệu lực", `${formatDate(cert.validFrom)} – ${formatDate(cert.validTo)}`],
-  ];
-  const copy = () =>
-    navigator.clipboard.writeText(cert.id).then(
-      () => toast.ok("Đã chép số sê-ri"),
-      (e) => toast.error("Không chép được", e),
-    );
-  return (
-    <dl className="grid grid-cols-1 gap-x-8 gap-y-3 bg-surface-secondary/50 px-4 py-4 sm:grid-cols-2">
-      {rows
-        .filter(([, v]) => v)
-        .map(([k, v]) => (
-          <div key={k} className="min-w-0">
-            <dt className="text-xs text-muted">{k}</dt>
-            <dd className="selectable text-[13px] break-words">{v}</dd>
-          </div>
-        ))}
-      <div className="min-w-0 sm:col-span-2">
-        <dt className="text-xs text-muted">Số sê-ri</dt>
-        <dd className="flex items-center gap-1">
-          <span className="selectable font-mono text-xs break-all">{cert.id}</span>
-          <IconButton label="Chép số sê-ri" className="size-6 min-w-6" onPress={copy}>
-            <Copy className="size-3.5" />
-          </IconButton>
-        </dd>
-      </div>
-    </dl>
+function copy(text: string, what: string) {
+  navigator.clipboard.writeText(text).then(
+    () => toast.ok(`Đã sao chép ${what}`),
+    (e) => toast.error("Không sao chép được", e),
   );
 }
 
-function TableHead() {
-  return (
-    <div className={cn("grid gap-4 bg-surface-secondary/50 px-4 py-2 text-xs font-medium text-muted", cols)} aria-hidden="true">
-      <span>Chủ thể</span>
-      <span>Nhà cung cấp</span>
-      <span>Hết hạn</span>
-      <span>Trạng thái</span>
-      <span />
-    </div>
-  );
-}
+/* ---------------------------------------------------------------- certificate list + inspector */
 
-function Row({ cert, open, onToggle, inStore }: { cert: Certificate; open: boolean; onToggle: () => void; inStore?: boolean }) {
+const cols = "grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_7.5rem] max-[1180px]:grid-cols-[minmax(0,1fr)_6.5rem_7.5rem]";
+
+function CertRow({ cert, selected, inUse, onSelect }: { cert: Certificate; selected: boolean; inUse: boolean; onSelect: () => void }) {
   const st = validity(cert);
   const days = daysLeft(cert.validTo);
-  const selected = useApp((s) => s.certId) === cert.id;
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className={cn("grid w-full cursor-pointer items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-surface-secondary/60", cols)}
-      >
-        <span className="min-w-0">
-          <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-medium" title={cert.fields.commonName || cert.subject}>
-              {cert.fields.commonName || cert.subject}
-            </span>
-            {selected && <span className="size-1.5 shrink-0 rounded-full bg-accent" title="Đang dùng để ký" />}
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-            {cert.fields.taxCode && <span>MST {cert.fields.taxCode}</span>}
-            {cert.needsPin && (
-              <Tag>
-                <Lock className="size-3" />
-                Cần PIN
-              </Tag>
-            )}
-            {inStore && (
-              <Tag>
-                <WindowsIcon size={10} />
-                Có trong kho Windows
-              </Tag>
-            )}
-          </span>
-        </span>
-        <span className="flex min-w-0 items-center gap-2 text-[13px]">
-          <BrandMark brand={caBrand(cert)} fallback={BadgeCheck} size="sm" />
-          <span className="truncate">{cert.issuerName || "—"}</span>
-        </span>
-        <span className="text-[13px] tabular-nums">
-          <span className={cn(st.tone === "fail" && "text-danger", st.tone === "warn" && "text-warning")}>{formatDate(cert.validTo)}</span>
-          {st.tone === "warn" && days !== null && days >= 0 && <span className="block text-xs text-warning">còn {days} ngày</span>}
-        </span>
-        <span>
-          <StatusChip tone={st.tone}>{st.text}</StatusChip>
-        </span>
-        <ChevronDown className={cn("size-4 text-muted transition-transform", open && "rotate-180")} />
-      </button>
-      {open && <Details cert={cert} />}
-    </div>
-  );
-}
-
-/** CA providers of the certificates on a token ("CA2 · NACENCOMM SCT"), each with its brand. */
-function providers(device: TokenDevice) {
-  const seen = new Map<string, Certificate>();
-  for (const c of device.certificates) {
-    const label = issuerLabel(c);
-    if (label && !seen.has(label)) seen.set(label, c);
-  }
-  return [...seen].map(([label, c]) => ({ label, brand: caBrand(c) }));
-}
-
-function pinState(d: TokenDevice): { tone: Tone; text: string } | null {
-  if (d.pinLocked) return { tone: "fail", text: "PIN đã khóa" };
-  if (d.pinFinalTry) return { tone: "fail", text: "Còn 1 lần nhập PIN" };
-  if (d.pinCountLow) return { tone: "warn", text: "Đã nhập sai PIN" };
-  return null;
-}
-
-/** Pair each readable token with the reader it sits in (by maker name, else in order). */
-function pairReaders(devices: TokenDevice[], readers: Reader[]) {
-  const free = [...readers];
-  const take = (i: number) => (i >= 0 ? free.splice(i, 1)[0] : undefined);
-  const paired = devices.map((d) => {
-    const maker = d.manufacturer.split(/\s+/)[0]?.toLowerCase() ?? "";
-    return { device: d, reader: take(maker ? free.findIndex((r) => r.name.toLowerCase().includes(maker)) : -1) };
-  });
-  for (const p of paired) p.reader ??= take(free.length ? 0 : -1);
-  return { paired, unread: free };
-}
-
-function DeviceHead({ mark, name, meta, aside }: { mark: ReactNode; name: string; meta: ReactNode; aside?: ReactNode }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-4">
-      {mark}
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold">{name}</div>
-        <div className="truncate text-xs text-muted">{meta}</div>
-      </div>
-      {aside}
-    </div>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-1 flex flex-col gap-1 text-[13px]">{children}</dd>
-    </div>
-  );
-}
-
-/** A plugged token nothing on this PC can read yet. */
-function UnreadPanel({ reader, busy, onRescan }: { reader: Reader; busy: boolean; onRescan: () => void }) {
-  return (
-    <Panel>
-      <DeviceHead
-        mark={<BrandMark brand={tokenBrand(undefined, reader.name)} fallback={Usb} size="lg" />}
-        name={shortName(reader.name)}
-        meta={busy ? "Đang đọc chứng thư trên token…" : "Đã cắm nhưng chưa đọc được chứng thư"}
-        aside={busy ? <Spinner size="sm" /> : <StatusChip tone="warn">Chưa đọc được</StatusChip>}
-      />
-      {!busy && (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-warning-soft/40 px-4 py-3 text-[13px]">
-          <span>Digicore Signing Tool tự tìm bộ kết nối có sẵn hoặc đi kèm ứng dụng, kể cả E-CA và CA2. Chưa đọc được chứng thư từ USB này; chưa thể kết luận máy thiếu phần mềm của hãng. Thử cắm lại USB hoặc bấm Tìm lại.</span>
-          <Button size="sm" variant="secondary" onPress={onRescan}>
-            <RefreshCw className="size-4" />
-            Tìm lại
-          </Button>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function TokenPanel({
-  device,
-  reader,
-  expanded,
-  onToggle,
-}: {
-  device: TokenDevice;
-  reader?: Reader;
-  expanded: string | null;
-  onToggle: (c: Certificate) => void;
-}) {
-  const name = reader ? shortName(reader.name) : device.model || device.label || "USB token";
-  const ca = providers(device);
-  const pin = pinState(device);
-  const maker = tokenBrand(device, reader?.name);
-  return (
-    <Panel>
-      <DeviceHead
-        mark={<BrandMark brand={maker} fallback={Usb} size="lg" />}
-        name={name}
-        meta={[device.label !== name && device.label, device.serial && `Số ${device.serial}`].filter(Boolean).join("  ·  ")}
-        aside={pin ? <StatusChip tone={pin.tone}>{pin.text}</StatusChip> : <StatusChip tone="ok">Đã đọc</StatusChip>}
-      />
-      <dl className="grid grid-cols-3 gap-6 px-4 py-3">
-        <Fact label="Nhà cung cấp chứng thư">
-          {ca.length
-            ? ca.map((p) => (
-                <span key={p.label} className="flex items-center gap-1.5">
-                  <BrandMark brand={p.brand} fallback={BadgeCheck} size="xs" />
-                  {p.label}
-                </span>
-              ))
-            : "—"}
-        </Fact>
-        <Fact label="Hãng sản xuất token">
-          <span className="flex items-center gap-1.5">
-            <BrandMark brand={maker} fallback={Usb} size="xs" />
-            {[device.manufacturer, device.model].filter(Boolean).join(" ") || "—"}
-          </span>
-        </Fact>
-        <Fact label="Chứng thư">{device.certificates.length}</Fact>
-      </dl>
-      {device.certificates.length ? (
-        <div className="divide-y divide-separator">
-          <TableHead />
-          {device.certificates.map((c) => (
-            <Row key={c.id} cert={c} open={expanded === `t:${c.id}`} onToggle={() => onToggle(c)} inStore={c.source === "store"} />
-          ))}
-        </div>
-      ) : (
-        <PanelNote>Token không có chứng thư.</PanelNote>
-      )}
-    </Panel>
-  );
-}
-
-const supportOrder: Support[] = ["verified", "driver", "none"];
-const supportText: Record<Support, string> = { verified: "text-success", driver: "text-warning", none: "text-muted" };
-const supportHint: Record<Support, string> = {
-  verified: "Đã đọc chứng thư trên USB thật trên Windows; chưa xác nhận E-CA/CA2 trên macOS/M2",
-  driver: "Đã có bộ kết nối, chưa thử trên USB thật",
-  none: "Chưa có bộ kết nối USB",
-};
-const supportOf = (b: Brand) => b.support ?? "none";
-
-function CaCard({ brand, inUse }: { brand: Brand; inUse: boolean }) {
-  const s = supportOf(brand);
-  const src = logo(brand.key);
   return (
     <div
-      title={supportHint[s]}
+      role="option"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      data-cert={cert.id}
+      onClick={onSelect}
+      onFocus={onSelect}
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-xl border bg-surface shadow-[var(--card-shadow)] transition-shadow hover:shadow-md",
-        s === "verified" ? "border-success/50 ring-1 ring-success/20" : "border-border",
+        "grid cursor-pointer items-center gap-3 px-4 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset",
+        cols,
+        selected ? "bg-row-selected" : "hover:bg-row-hover",
       )}
     >
-      {/* Logos are published on white, so the frame stays white in dark mode too. */}
-      <div className="grid h-20 place-items-center bg-white px-5">
-        {src ? (
-          <img
-            src={src}
-            alt={brand.name}
-            draggable={false}
-            className={cn("max-h-12 max-w-full object-contain", s === "none" && "opacity-50 grayscale")}
-          />
-        ) : (
-          <BrandMark brand={brand} fallback={BadgeCheck} size="lg" />
-        )}
-      </div>
-      <div className="flex flex-col gap-0.5 border-t border-separator px-3 py-2.5">
-        <span className="truncate text-[13px] font-medium">{brand.name}</span>
-        <span className="flex items-center gap-2">
-          <span className={cn("text-xs font-medium", supportText[s])}>{supportLabel[s]}</span>
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-sm font-medium" title={certName(cert)}>
+            {certName(cert)}
+          </span>
           {inUse && (
-            <span className="ml-auto rounded-md bg-accent-soft px-1.5 py-px text-[10px] font-semibold text-accent-soft-foreground" title="Có chứng thư của CA này trên máy">
-              Đang dùng
+            <span className="flex shrink-0 items-center gap-1 rounded-sm bg-accent-soft px-1.5 text-2xs font-medium text-accent-soft-foreground">
+              <PenLine className="size-3" />
+              Đang dùng để ký
             </span>
           )}
         </span>
-      </div>
-      {s === "verified" && <BadgeCheck className="absolute top-2 right-2 size-4 text-success" aria-hidden="true" />}
+        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+          {cert.source === "store" ? <WindowsIcon size={11} /> : cert.source === "file" ? <FileKey className="size-3" /> : <Usb className="size-3" />}
+          <span className="truncate">{[sourceLabel[cert.source], cert.fields.taxCode && `MST ${cert.fields.taxCode}`].filter(Boolean).join(" · ")}</span>
+          {cert.needsPin && <Lock className="size-3 shrink-0" aria-label="Cần PIN" />}
+        </span>
+      </span>
+      <span className="flex min-w-0 items-center gap-2 text-sm max-[1180px]:hidden">
+        <BrandMark brand={caBrand(cert)} fallback={BadgeCheck} size="sm" />
+        <span className="truncate">{cert.issuerName || "—"}</span>
+      </span>
+      <span className="text-sm tabular-nums">
+        <span className={cn(st.tone === "fail" && "text-danger", st.tone === "warn" && "text-warning")}>{formatDate(cert.validTo)}</span>
+        {st.tone === "warn" && days !== null && days >= 0 && <span className="block text-xs text-warning">còn {days} ngày</span>}
+      </span>
+      <span>
+        <StatusChip tone={st.tone}>{st.text}</StatusChip>
+      </span>
     </div>
   );
 }
 
-/** Every licensed CA with its logo and how far Digicore Signing Tool supports its tokens. */
-function CaDirectory({ inUse }: { inUse: Set<string> }) {
-  const [filter, setFilter] = useState<Support | "all">("all");
-  const count = (s: Support) => caBrands.filter((b) => supportOf(b) === s).length;
-  const list = supportOrder
-    .filter((s) => filter === "all" || filter === s)
-    .flatMap((s) => caBrands.filter((b) => supportOf(b) === s));
+function CertInspector({ cert, inUse, onUse }: { cert: Certificate; inUse: boolean; onUse: () => void }) {
+  const st = validity(cert);
+  const days = daysLeft(cert.validTo);
+  const rows: [string, ReactNode, boolean?][] = [
+    ["Mã số thuế", cert.fields.taxCode],
+    ["Tổ chức", cert.fields.organization],
+    ["Đơn vị", cert.fields.unit],
+    ["Email", cert.fields.email],
+    ["Nhà cung cấp", cert.issuer],
+    [
+      "Hiệu lực",
+      `${formatDate(cert.validFrom)} – ${formatDate(cert.validTo)}${days !== null && days >= 0 ? ` (còn ${days} ngày)` : ""}`,
+    ],
+    ["Nguồn", sourceLabel[cert.source]],
+    ["Khi ký", pinNote(cert)],
+  ];
   return (
-    <Section
-      title="Nhà cung cấp chữ ký số"
-      description={`${caBrands.length} CA công cộng được NEAC cấp phép.`}
-      actions={
-        <Segmented
-          label="Lọc theo mức hỗ trợ"
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: "all", label: `Tất cả ${caBrands.length}` },
-            ...supportOrder.map((s) => ({ id: s, label: `${supportLabel[s]} ${count(s)}` })),
-          ]}
-        />
-      }
-    >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {list.map((b) => (
-          <CaCard key={b.key} brand={b} inUse={inUse.has(b.key)} />
-        ))}
+    <aside aria-label="Chi tiết chứng thư" className="flex min-w-0 flex-col rounded-xl border border-border bg-surface">
+      <div className="flex flex-col gap-3 border-b border-separator p-4">
+        <div className="flex items-start gap-3">
+          <BrandMark brand={caBrand(cert)} fallback={BadgeCheck} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm leading-5 font-semibold break-words">{certName(cert)}</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <StatusChip tone={st.tone}>{st.text}</StatusChip>
+            </div>
+          </div>
+        </div>
+        <Button size="sm" variant={inUse ? "secondary" : "primary"} isDisabled={inUse} onPress={onUse}>
+          {inUse ? <Check className="size-4" /> : <PenLine className="size-4" />}
+          {inUse ? "Đang dùng để ký" : "Dùng để ký"}
+        </Button>
       </div>
-      <p className="text-xs text-muted">
-        <span className="font-medium text-success">Đã đọc trên Windows</span>: đã đọc chứng thư trên USB thật trên máy thử; chưa xác nhận E-CA/CA2 trên macOS/M2.{" "}
-        <span className="font-medium text-warning">Chưa test</span>: đã có bộ kết nối, chưa thử trên USB thật. Ký bằng PIN
-        trên USB thật vẫn đang được kiểm chứng với mọi CA.
+      <dl className="flex flex-col gap-3 p-4 text-sm">
+        {rows
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="text-xs text-muted">{k}</dt>
+              <dd className="selectable break-words">{v}</dd>
+            </div>
+          ))}
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">Số sê-ri</dt>
+          <dd className="flex items-start gap-1">
+            <span className="selectable min-w-0 font-mono text-xs leading-5 break-all">{cert.id}</span>
+            <IconButton label="Sao chép số sê-ri" className="-mt-1 size-7 min-w-7 shrink-0" onPress={() => copy(cert.id, "số sê-ri")}>
+              <Copy className="size-3.5" />
+            </IconButton>
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-auto border-t border-separator px-4 py-3 text-xs text-muted">
+        Trạng thái chỉ dựa trên ngày hiệu lực. Chưa kiểm tra chuỗi CA tin cậy và thu hồi (OCSP/CRL).
       </p>
-    </Section>
+    </aside>
   );
 }
 
+function CertificatesTab({ onImport }: { onImport: () => void }) {
+  const certs = useCertificates();
+  const certId = useApp((s) => s.certId);
+  const setCert = useApp((s) => s.setCert);
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<SourceFilter>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const all = certs.data?.certificates ?? [];
+  const signingId = all.some((c) => c.id === certId) ? certId : all[0]?.id;
+  const count = (s: SourceFilter) => (s === "all" ? all.length : all.filter((c) => sourceGroup(c) === s).length);
+  const list = useMemo(() => {
+    const q = normalize(query.trim());
+    return all.filter(
+      (c) =>
+        (source === "all" || sourceGroup(c) === source) &&
+        (!q || normalize([certName(c), c.fields.taxCode, c.fields.organization, c.fields.email, c.issuerName, c.issuer, c.id].join(" ")).includes(q)),
+    );
+  }, [all, query, source]);
+  const selected = list.find((c) => c.id === selectedId) ?? list[0];
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = list.findIndex((c) => c.id === selected?.id);
+    const next = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : null;
+    if (next === null || !list.length) return;
+    e.preventDefault();
+    const c = list[Math.max(0, Math.min(list.length - 1, next))];
+    setSelectedId(c.id);
+    listRef.current?.querySelector<HTMLElement>(`[data-cert="${c.id}"]`)?.focus();
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput label="Tìm chứng thư" value={query} onChange={setQuery} placeholder="Tìm theo tên, MST, nhà cung cấp, số sê-ri…" className="min-w-56 flex-1" />
+        <Segmented
+          label="Lọc theo nguồn"
+          value={source}
+          onChange={setSource}
+          items={[
+            { id: "all", label: `Tất cả ${count("all")}` },
+            { id: "token", label: `USB token ${count("token")}` },
+            { id: "store", label: `Kho Windows ${count("store")}` },
+            { id: "file", label: `Tệp ${count("file")}` },
+          ]}
+        />
+      </div>
+      {certs.isLoading ? (
+        <Panel>
+          <LoadingState>Đang đọc chứng thư…</LoadingState>
+        </Panel>
+      ) : !all.length ? (
+        <Panel>
+          <EmptyState
+            icon={BadgeCheck}
+            title="Chưa có chứng thư nào"
+            action={
+              <Button size="sm" variant="secondary" onPress={onImport}>
+                <Plus className="size-4" />
+                Nhập P12/PFX
+              </Button>
+            }
+          >
+            Cắm USB token chữ ký số (DigiCore tự nhận), cài chứng thư vào kho Windows, hoặc nạp tệp P12/PFX cho phiên này.
+          </EmptyState>
+        </Panel>
+      ) : (
+        <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4 max-[1100px]:grid-cols-[minmax(0,1fr)_260px]">
+          <Panel>
+            <div className={cn("grid gap-3 bg-surface-secondary px-4 py-2 text-xs font-medium text-muted", cols)} aria-hidden="true">
+              <span>Chủ thể</span>
+              <span className="max-[1180px]:hidden">Nhà cung cấp</span>
+              <span>Hết hạn</span>
+              <span>Trạng thái</span>
+            </div>
+            <div ref={listRef} role="listbox" aria-label="Danh sách chứng thư" onKeyDown={onKeyDown} className="divide-y divide-separator">
+              {list.map((c) => (
+                <CertRow key={c.id} cert={c} selected={c.id === selected?.id} inUse={c.id === signingId} onSelect={() => setSelectedId(c.id)} />
+              ))}
+            </div>
+            {!list.length && (
+              <EmptyState icon={SearchX} title="Không có chứng thư khớp">
+                Thử bỏ bộ lọc nguồn hoặc từ khóa tìm kiếm.
+              </EmptyState>
+            )}
+          </Panel>
+          {selected && (
+            <CertInspector
+              cert={selected}
+              inUse={selected.id === signingId}
+              onUse={() => {
+                setCert(selected.id);
+                toast.ok("Đã chọn chứng thư để ký", certName(selected));
+              }}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- USB tokens */
+
+/** One plugged token, shown only as the steps it goes through before it can sign. */
+function DeviceCard({ entry, scanning }: { entry: DeviceEntry; scanning: boolean }) {
+  const steps = tokenProgress(entry, scanning);
+  const failed = steps.some((s) => s.state === "failed");
+  return (
+    <Panel>
+      <div className="flex items-center gap-3 px-4 py-3.5">
+        <BrandMark brand={tokenBrand(entry.device, entry.reader?.name)} fallback={Usb} size="lg" />
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{entry.name}</h3>
+      </div>
+      <div className="px-4 py-4">
+        <Stages label={`Tiến trình ${entry.name}`} stages={steps} />
+        {failed && <p className="mt-3 text-xs text-muted">Rút token ra, cắm lại, rồi bấm Tìm lại.</p>}
+      </div>
+    </Panel>
+  );
+}
+
+function DevicesTab() {
+  const { entries, scanning, usbReady, middleware } = useDevices();
+  if (!usbReady) return <LoadingState>Đang kiểm tra USB token…</LoadingState>;
+  if (middleware.isError && !middleware.data) return (
+    <Panel>
+      <div className="p-4 text-sm text-danger">Không kiểm tra được bộ kết nối USB: {String(middleware.error)}. Hãy bấm Tìm lại.</div>
+    </Panel>
+  );
+  if (!entries.length)
+    return (
+      <Panel>
+        <EmptyState icon={Usb} title="Chưa cắm USB token">
+          Cắm USB token chữ ký số vào máy. DigiCore tự nhận token và tự tìm bộ kết nối phù hợp; không cần nhập PIN ở bước này.
+        </EmptyState>
+      </Panel>
+    );
+  return (
+    <div className="flex flex-col gap-4">
+      {entries.map((e) => (
+        <DeviceCard key={e.key} entry={e} scanning={scanning} />
+      ))}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- page */
+
 export function CertificatesView() {
   const certs = useCertificates();
-  const devices = useTokenDevices();
+  const middleware = useRescanMiddleware();
+  const { entries, scanning } = useDevices();
   const qc = useQueryClient();
-  const app = useApp();
-  const usb = useUsb();
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [tab, setTab] = useState<"certs" | "devices">("certs");
   const [importing, setImporting] = useState(false);
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
   const list = certs.data?.certificates ?? [];
-  const busy = useScan((s) => s.scanning);
-  const present = usb.readers.filter((r) => r.present);
-  const { paired, unread } = pairReaders(devices.data ?? [], present);
-  const plugged = Math.max(present.length, paired.length);
-  const rescan = () => certs.rescan.mutate();
+  const notReady = entries.filter((e) => deviceSummary(deviceStages(e, scanning)).tone !== "ok").length;
 
+  const rescan = () => {
+    certs.rescan.mutate();
+    qc.invalidateQueries({ queryKey: keys.providers });
+    middleware.mutate();
+  };
+
+  const openImport = () => {
+    setImportError(null);
+    setImporting(true);
+  };
   const submit = async () => {
+    if (!path || importBusy) return;
+    setImportBusy(true);
+    setImportError(null);
     try {
       qc.setQueryData(keys.certs, await api.importCertificate(path, password));
-      toast.ok("Đã nạp chứng thư");
+      toast.ok("Đã nạp chứng thư", "Chỉ dùng trong phiên này");
       setImporting(false);
+      setPath("");
     } catch (e) {
-      toast.error("Không nạp được chứng thư", e);
+      setImportError(String(e));
     } finally {
       setPassword("");
+      setImportBusy(false);
     }
   };
   const browse = async () => {
@@ -396,115 +341,100 @@ export function CertificatesView() {
     if (typeof p === "string") setPath(p);
   };
 
+  const subtitle = [
+    certs.isLoading ? "Đang đọc chứng thư…" : `${list.length} chứng thư`,
+    entries.length ? `${entries.length} USB token đã cắm${notReady && !scanning ? ` · ${notReady} chưa sẵn sàng` : ""}` : "Chưa cắm USB token",
+    scanning && "Đang đọc token…",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Page
       title="Chứng thư số"
-      subtitle={
-        plugged
-          ? `Đang cắm ${plugged} USB token${unread.length && !busy ? ` · ${unread.length} chưa đọc được` : ""}`
-          : "Chưa cắm USB token"
-      }
+      subtitle={subtitle}
+      width="wide"
       actions={
         <>
-          <Button variant="secondary" size="sm" isDisabled={certs.rescan.isPending} onPress={rescan}>
-            {certs.rescan.isPending ? <Spinner size="sm" color="current" /> : <RefreshCw className="size-4" />}
-            {certs.rescan.isPending ? "Đang tìm…" : "Tìm lại"}
+          <Button variant="secondary" size="sm" isDisabled={certs.rescan.isPending || middleware.isPending} onPress={rescan}>
+            {certs.rescan.isPending || middleware.isPending ? <Spinner size="sm" color="current" /> : <RefreshCw className="size-4" />}
+            {certs.rescan.isPending || middleware.isPending ? "Đang tìm…" : "Tìm lại"}
           </Button>
-          <Button size="sm" onPress={() => setImporting(true)}>
+          <Button size="sm" onPress={openImport}>
             <Plus className="size-4" />
             Nhập P12/PFX
           </Button>
         </>
       }
     >
-      {certs.isLoading && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Spinner size="sm" /> Đang đọc chứng thư…
-        </div>
-      )}
-      <Section title="USB token">
-        {paired.map(({ device, reader }) => (
-          <TokenPanel
-            key={`${device.serial}:${device.slot}`}
-            device={device}
-            reader={reader}
-            expanded={expanded}
-            onToggle={(c) => {
-              setExpanded(expanded === `t:${c.id}` ? null : `t:${c.id}`);
-              app.setCert(c.id);
-            }}
-          />
-        ))}
-        {unread.map((r) => (
-          <UnreadPanel key={r.name} reader={r} busy={busy || devices.isFetching} onRescan={rescan} />
-        ))}
-        {!plugged && (
-          <Panel>
-            <DeviceHead
-              mark={<BrandMark fallback={Usb} size="lg" />}
-              name="Chưa cắm USB token"
-              meta="Cắm USB token chữ ký số vào máy, Digicore Signing Tool sẽ tự nhận."
-            />
-          </Panel>
-        )}
-      </Section>
-      {groups.map((g) => {
-        const items = list.filter(g.match);
-        if (!items.length && g.key === "file") return null;
-        return (
-          <Section key={g.key} title={g.title} description={g.desc}>
-            <Panel>
-              {items.length ? (
-                <>
-                  <TableHead />
-                  {items.map((c) => (
-                    <Row
-                      key={c.id}
-                      cert={c}
-                      open={expanded === c.id}
-                      onToggle={() => {
-                        setExpanded(expanded === c.id ? null : c.id);
-                        app.setCert(c.id);
-                      }}
-                    />
-                  ))}
-                </>
-              ) : (
-                <PanelNote>Không có chứng thư.</PanelNote>
-              )}
-            </Panel>
-          </Section>
-        );
-      })}
-      <CaDirectory inUse={new Set([...list, ...paired.flatMap((p) => p.device.certificates)].map((c) => caBrand(c)?.key ?? ""))} />
+      <Tabs variant="secondary" selectedKey={tab} onSelectionChange={(k) => setTab(k as typeof tab)}>
+        <Tabs.ListContainer>
+          <Tabs.List aria-label="Chứng thư số">
+            <Tabs.Tab id="certs">
+              Chứng thư
+              <span className="ml-1.5 text-xs text-muted tabular-nums">{list.length}</span>
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="devices">
+              USB token
+              <span className={cn("ml-1.5 text-xs tabular-nums", notReady && !scanning ? "text-warning" : "text-muted")}>{entries.length}</span>
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.ListContainer>
+        <Tabs.Panel id="certs" className="pt-5">
+          <CertificatesTab onImport={openImport} />
+        </Tabs.Panel>
+        <Tabs.Panel id="devices" className="pt-5">
+          <DevicesTab />
+        </Tabs.Panel>
+      </Tabs>
+
       <Dialog
         isOpen={importing}
         onClose={() => setImporting(false)}
-        title="Nhập chứng thư từ tệp"
-        description="Chứng thư chỉ dùng trong phiên này và không được lưu lại."
+        isDismissable={!importBusy}
+        title="Nhập chứng thư từ tệp P12/PFX"
+        description="Chứng thư và mật khẩu chỉ dùng trong phiên này; không được lưu lại."
         footer={
           <>
-            <Button variant="tertiary" onPress={() => setImporting(false)}>
+            <Button variant="tertiary" isDisabled={importBusy} onPress={() => setImporting(false)}>
               Hủy
             </Button>
-            <Button isDisabled={!path} onPress={submit}>
+            <Button isDisabled={!path || importBusy} onPress={submit}>
+              {importBusy && <Spinner size="sm" color="current" />}
               Nạp chứng thư
             </Button>
           </>
         }
       >
-        <div className="flex flex-col gap-4">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
           <div className="flex items-end gap-2">
-            <TextInput className="flex-1" label="Tệp P12 / PFX" value={path} onChange={setPath} />
+            <TextInput className="flex-1" label="Tệp P12 / PFX" value={path} onChange={setPath} mono />
             <Button variant="secondary" onPress={browse}>
               <FileKey className="size-4" />
               Chọn…
             </Button>
           </div>
-          <SecretInput label="Mật khẩu" value={password} onChange={setPassword} showLabel="Hiện mật khẩu" hideLabel="Ẩn mật khẩu" />
-        </div>
+          <SecretInput label="Mật khẩu tệp" value={password} onChange={setPassword} showLabel="Hiện mật khẩu" hideLabel="Ẩn mật khẩu" />
+          {importError && (
+            <Alert status="danger">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>Không nạp được chứng thư</Alert.Title>
+                <Alert.Description className="selectable break-words">{importError} · Kiểm tra mật khẩu và định dạng tệp.</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          )}
+          <button type="submit" hidden />
+        </form>
       </Dialog>
     </Page>
   );
 }
-

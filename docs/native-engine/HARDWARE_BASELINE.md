@@ -1,0 +1,5 @@
+# Hardware baseline
+
+2026-10-30, Windows `certutil -scinfo -silent`: Smart Card service running; reader `FT ePass2003Auto 0`, card present, ATR `3B9F958131FE9F006646530510523971DF00001500006D`. Microsoft providers reported inability to connect/open key. The new PC/SC-only CLI returned the same reader/ATR, protocol T1 and candidate match, with no connection error. No APDU was sent.
+
+With explicit permission, the existing FPT DLL reported one token, login required, no protected PIN pad and no locked/final-try/count-low flags; two parsed certificates with two distinct CKA_IDs. The mechanisms reported signing capability for RSA PKCS, SHA1/256/384/512 RSA PKCS, RSA PSS variants and ECDSA variants among others. This is vendor-reported capability, not proof that a specific key supports each mechanism or a successful signature. Mechanism size values were not relied on because some reported ranges are implausible. No certificate content or identifiers were saved here. No PIN, signature or PDF signing was attempted. Native certificate reading remains unverified.

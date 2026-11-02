@@ -19,7 +19,7 @@ export function Segmented<T extends string>({
       <Tabs.ListContainer>
         <Tabs.List aria-label={label} className={fullWidth ? "w-full" : undefined}>
           {items.map((it) => (
-            <Tabs.Tab key={it.id} id={it.id} className={cn("px-3 text-[13px] whitespace-nowrap", fullWidth && "flex-1")}>
+            <Tabs.Tab key={it.id} id={it.id} className={cn("px-3 text-sm whitespace-nowrap", fullWidth && "flex-1")}>
               {it.label}
               <Tabs.Indicator />
             </Tabs.Tab>

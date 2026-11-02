@@ -46,8 +46,12 @@ export function useUsbWatcher() {
             if (disposed) return;
             qc.setQueryData(keys.certs, d);
             qc.invalidateQueries({ queryKey: keys.tokens });
+            qc.invalidateQueries({ queryKey: keys.providers });
           }).catch(() => {
-            if (!disposed) toast.error("Chưa đọc được USB token", "Digicore Signing Tool chưa hoàn tất tự nhận; thử Tìm lại, chưa cần nhập PIN.");
+            if (!disposed) {
+              qc.invalidateQueries({ queryKey: keys.providers });
+              toast.error("Chưa đọc được USB token", "Digicore Signing Tool chưa hoàn tất tự nhận; thử Tìm lại, chưa cần nhập PIN.");
+            }
           });
         },
         2500,
@@ -67,9 +71,35 @@ export function useUsbWatcher() {
         }
       }
       refresh();
+      // Reader state changed: provider/capability chips must follow immediately,
+      // even before the slower certificate scan finishes.
+      qc.invalidateQueries({ queryKey: keys.providers });
       previous = readers;
       useUsb.getState().set(readers);
     };
+
+    // Tokens that show only their virtual CD-ROM raise no PC/SC event, so their drive is polled.
+    // Track setup content as well as the drive name: two different tokens can
+    // reuse the same reader label, container ID and drive letter.
+    let drives: { name: string; fingerprint: string }[] | null = null;
+    const pollDrives = () =>
+      invoke<{ name: string; fingerprint: string }[]>("readerless_snapshots")
+        .then((next) => {
+          if (disposed) return;
+          const key = (items: typeof next) => JSON.stringify(items.map((item) => [item.name, item.fingerprint]).sort());
+          if (drives !== null && key(next) !== key(drives)) {
+            for (const n of next) if (!drives.some((old) => old.name === n.name && old.fingerprint === n.fingerprint)) toast.ok("Đã cắm USB token", shortName(n.name));
+            for (const n of drives) if (!next.some((item) => item.name === n.name && item.fingerprint === n.fingerprint)) toast.info("Đã rút USB token", shortName(n.name));
+            qc.setQueryData(keys.middleware, []);
+            qc.setQueryData(keys.tokens, []);
+            refresh();
+          }
+          if (drives === null || key(next) !== key(drives)) qc.invalidateQueries({ queryKey: keys.middleware });
+          drives = next;
+        })
+        .catch(() => {});
+    pollDrives();
+    const drivesTimer = setInterval(pollDrives, 4000);
 
     invoke<Reader[]>("token_status")
       .then((r) => {
@@ -89,6 +119,7 @@ export function useUsbWatcher() {
     return () => {
       disposed = true;
       clearTimeout(refreshTimer);
+      clearInterval(drivesTimer);
       unlisten?.();
     };
   }, [qc]);

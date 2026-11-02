@@ -1,0 +1,7 @@
+# M3 blockers and decisions
+
+The single gating prerequisite is an **authorized, firmware-specific native integration specification/procedure** from FPT/Feitian, including application identification, safe read commands and certificate paths, access/secure-channel requirements, and legitimate credentials if required. This is one documentation/integration package, not a claim that credentials are necessarily required. Then review the proposed read operation, create fixtures and tests, obtain the user's explicit approval for that specific hardware operation, and run the native read and private fingerprint comparison.
+
+Known: installed OpenSC runtime does not register ePass; FPT public PKCS#11 enumeration yields two certificates without application login; the DLL imports WinSCard. Unknown: actual runtime transport calls, card AID/protocol, secure-channel necessity, native read access, and firmware support. No inference of firmware incompatibility or proprietary key requirement is justified. A full OpenSC build with SM/OpenSSL is useful for offline inspection, but its stock ePass initialization may attempt mutual authentication and must not be used as an uncontrolled probe. See M3_OPENSC_DIAGNOSIS.md.
+
+Security remains blocked for any future native signing: trusted native PIN input, document/operation-bound confirmation, origin/session authorization, and reliable process isolation for synchronous PC/SC timeouts. Legacy web PIN fallback and CTSIGN permissive CORS remain unchanged pending a separately tested compatibility migration.

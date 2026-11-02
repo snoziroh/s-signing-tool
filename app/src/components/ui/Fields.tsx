@@ -1,4 +1,4 @@
-import { cn, Description, Input, InputGroup, Label, ListBox, Select, TextField } from "@heroui/react";
+import { cn, Description, Input, InputGroup, Label, ListBox, SearchField, Select, TextField } from "@heroui/react";
 import { Eye, EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -115,3 +115,32 @@ export function SelectField<T extends string | number>({
     </Select>
   );
 }
+
+/** Search box with clear button; matching is done by the caller. */
+export function SearchInput({
+  label,
+  value,
+  onChange,
+  placeholder,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <SearchField aria-label={label} value={value} onChange={onChange} className={className}>
+      <SearchField.Group>
+        <SearchField.SearchIcon />
+        <SearchField.Input placeholder={placeholder} />
+        <SearchField.ClearButton aria-label="Xóa nội dung tìm" />
+      </SearchField.Group>
+    </SearchField>
+  );
+}
+
+/** Accent- and case-insensitive text for Vietnamese search ("đ" matches "d"). */
+export const normalize = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();

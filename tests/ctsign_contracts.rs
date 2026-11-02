@@ -152,11 +152,13 @@ fn serial_comparison_and_identity_replacement_are_consistent() {
 }
 
 async fn call(state: SigningState, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-    let response = api::router(state)
+    // A real client always sends Host; the router refuses non-loopback names.
+    let response = api::router(state, 32001)
         .oneshot(
             Request::builder()
                 .method(method)
                 .uri(path)
+                .header(header::HOST, "127.0.0.1:32001")
                 .header("Content-Type", "application/json")
                 .body(Body::from(body.to_string()))
                 .unwrap(),
@@ -359,10 +361,11 @@ async fn certificate_wire_shape_and_unimplemented_operations_are_honest() {
 
 #[tokio::test]
 async fn live_original_probe_headers_and_cors_match() {
-    let probe = api::router(SigningState::default())
+    let probe = api::router(SigningState::default(), 32001)
         .oneshot(
             Request::builder()
                 .uri("/api/Info/GetInfoCert")
+                .header(header::HOST, "127.0.0.1:32001")
                 .header(header::ORIGIN, "https://comparison.invalid")
                 .body(Body::empty())
                 .unwrap(),
@@ -376,10 +379,11 @@ async fn live_original_probe_headers_and_cors_match() {
     );
     assert_eq!(probe.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
 
-    let missing = api::router(SigningState::default())
+    let missing = api::router(SigningState::default(), 32001)
         .oneshot(
             Request::builder()
                 .uri("/api/Info/GetInfoCert/a/b")
+                .header(header::HOST, "127.0.0.1:32001")
                 .header(header::ORIGIN, "https://comparison.invalid")
                 .body(Body::empty())
                 .unwrap(),

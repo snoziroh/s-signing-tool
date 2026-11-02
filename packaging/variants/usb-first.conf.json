@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "resources": {
+      "../../packaging/7zip/7z.exe": "resources/7-Zip/7z.exe",
+      "../../packaging/7zip/7z.dll": "resources/7-Zip/7z.dll",
+      "../../packaging/7zip/License.txt": "resources/7-Zip/License.txt",
+      "../../packaging/7zip/SOURCE-OFFER.md": "resources/7-Zip/SOURCE-OFFER.md",
+      "../../packaging/token-worker/digicore-token-worker.exe": "resources/token-worker/digicore-token-worker.exe",
+      "../../packaging/token-worker/digicore-signing-tool-token-x86.exe": "resources/token-worker/digicore-signing-tool-token-x86.exe"
+    }
+  }
+}

@@ -16,12 +16,33 @@
   /* Accent for text (links, hints): the button accent is too light for text on the dark surface. */
   --color-accent-text: var(--accent-text);
   --color-shell: var(--background);
+  --color-row-hover: var(--row-hover);
+  --color-row-selected: var(--row-selected);
+  --color-nav-selected: var(--nav-selected);
+
+  /* Type scale in px: the root is 14px, so Tailwind's rem sizes would land on 10.5px / 12.25px.
+     Product UI scale (ratio ~1.15): 11 · 12 · 13 · 14 · 16 · 20. */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
 
   /* DigiCore radii: 8 field · 12 button · 18 card · 24 modal */
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1.125rem;
   --radius-2xl: 1.5rem;
+
+  /* Motion: state changes only. */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
   /* Brand bars (logo) */
   --color-brand-blue: #3278b9;
@@ -37,29 +58,29 @@
   --field-border-width: 1px;
 
   /* ink scale: 950 #14243a · 900 #1b2d45 · 600 #60738a · 200 #d7dee7 · 100 #e8edf2 */
-  --background: #f1f5f8;
+  --background: #eef2f6;
   --foreground: #1b2d45;
   --surface: #ffffff;
-  --surface-secondary: #f7f9fb;
+  --surface-secondary: #f6f8fa;
   --surface-tertiary: #e8edf2;
   --overlay: #ffffff;
-  --muted: #60738a;
-  --default: #f1f5f8;
+  --muted: #5d6f85;
+  --default: #eef2f6;
   --default-foreground: #1b2d45;
-  --border: #e3e9ef;
+  --border: #e1e7ee;
   --separator: #e8edf2;
   --field-background: #ffffff;
-  --field-border: #d7dee7;
+  --field-border: #d3dbe4;
   --segment: #ffffff;
 
   /* Trust Blue 600 / 700 */
   --accent: #3f7aad;
   --accent-foreground: #ffffff;
-  --accent-text: #316a9b;
+  --accent-text: #2f6795;
   /* Status colours are also used as text on white (>= 4.5:1). */
-  --success: #4c7b5c;
+  --success: #3f7352;
   --success-foreground: #ffffff;
-  --warning: #9a7132;
+  --warning: #8a6326;
   --warning-foreground: #ffffff;
   --danger: #a7505a;
   --danger-foreground: #ffffff;
@@ -69,47 +90,57 @@
   --field-shadow: 0 1px 2px rgb(20 36 58 / 0.04);
 
   /* App-specific */
-  --canvas: #e8edf2;
+  --canvas: #e6ebf1;
   --stamp: #3278b9;
   --card-shadow: 0 1px 2px rgb(20 36 58 / 0.05);
   --shadow-sm: 0 8px 28px rgb(32 53 77 / 0.07);
   --shadow-md: 0 18px 45px rgb(32 53 77 / 0.1);
   --focus-ring: 0 0 0 3px rgb(63 122 173 / 0.18);
+  --row-hover: rgb(27 45 69 / 0.035);
+  --row-selected: rgb(63 122 173 / 0.09);
+  --nav-selected: rgb(255 255 255 / 0.95);
+  --selection: rgb(63 122 173 / 0.22);
 }
 
 .dark,
 [data-theme="dark"] {
-  --background: #0f1b2c;
-  --foreground: #f5f7f9;
-  --surface: #14243a;
-  --surface-secondary: #1b2d45;
-  --surface-tertiary: #243a55;
-  --overlay: #1b2d45;
-  --muted: #9aa8b8;
-  --default: #243a55;
-  --default-foreground: #f5f7f9;
-  --border: #2b3f58;
-  --separator: #22364f;
-  --field-background: #14243a;
-  --field-border: #34495f;
-  --segment: #2b3f58;
+  /* Night shell: deep ink, surfaces step up in lightness instead of inverting. */
+  --background: #0d1726;
+  --foreground: #eef2f6;
+  --surface: #13213a;
+  --surface-secondary: #182a45;
+  --surface-tertiary: #213654;
+  --overlay: #182a45;
+  --muted: #9dabbc;
+  --default: #213654;
+  --default-foreground: #eef2f6;
+  --border: #253a57;
+  --separator: #1f3350;
+  --field-background: #101d33;
+  --field-border: #31475f;
+  --segment: #2b4161;
 
-  --accent: #4a86b9;
+  /* White button text needs 4.5:1 (4.69); still 3.4:1 against the surface as a UI colour. */
+  --accent: #3f78aa;
   --accent-foreground: #ffffff;
   --accent-soft-foreground: #a9cae3;
   --accent-text: #8fbbdc;
-  --success: #79a98b;
+  --success: #7fb393;
   --success-foreground: #0d2417;
-  --warning: #d9a85a;
+  --warning: #dcab5c;
   --warning-foreground: #241a05;
-  --danger: #d9808a;
+  --danger: #e08a94;
   --danger-foreground: #2a0d12;
-  --focus: #5d91bc;
+  --focus: #6a9cc6;
 
-  --canvas: #0f1b2c;
+  --canvas: #0b1422;
   --stamp: #5d91bc;
   --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.02);
   --focus-ring: 0 0 0 3px rgb(93 145 188 / 0.3);
+  --row-hover: rgb(255 255 255 / 0.035);
+  --row-selected: rgb(93 145 188 / 0.16);
+  --nav-selected: rgb(255 255 255 / 0.07);
+  --selection: rgb(93 145 188 / 0.38);
 }
 
 @layer base {
@@ -127,12 +158,32 @@
     /* Vietnamese capitals carry stacked marks (Ố, Ộ, Ẩ…); keep room above the cap height. */
     line-height: 1.5;
     user-select: none;
+    font-feature-settings: "cv11", "ss01";
+    caret-color: var(--accent);
+  }
+  ::selection {
+    background: var(--selection);
   }
   input,
   textarea,
   [contenteditable],
   .selectable {
     user-select: text;
+  }
+  /* Tabular figures wherever numbers line up (dates, ports, counts). */
+  time,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -172,6 +223,10 @@
   }
   .stamp:active {
     cursor: grabbing;
+  }
+  .stamp:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .stamp-text {
     position: relative;
@@ -307,3 +362,45 @@
   scrollbar-color: color-mix(in srgb, var(--foreground) 18%, transparent) transparent;
 }
 
+
+/* ---- HeroUI refinements for a desktop tool --------------------------------------
+   Unlayered on purpose so they win over the library's layered component styles. */
+
+/* Tabs size to their label and sit left, like Windows pivots, instead of splitting the row. */
+.tabs--secondary .tabs__tab {
+  width: auto;
+  flex: none;
+}
+
+/* Desktop radii: dialogs 24/21px, callouts 12px; library pills are tuned for touch. */
+.modal__dialog {
+  border-radius: var(--radius-2xl);
+}
+
+/* Callouts carry their status as a tint plus a hairline, not as a floating white card. */
+.alert {
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+.alert--success {
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--success) 28%, transparent);
+}
+.alert--warning {
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.alert--danger {
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+.alert--accent,
+.alert--default {
+  background: var(--surface-secondary);
+}
+
+/* Checkboxes stay square so multi-select never reads as a radio group (the shared radius token rounds a 14px box into a circle). */
+.checkbox__control {
+  border-radius: 4px;
+}

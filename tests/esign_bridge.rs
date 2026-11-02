@@ -50,7 +50,8 @@ struct Seen {
     serials: Vec<String>,
     tin: Option<String>,
     count: usize,
-    pin: Option<String>,
+    /// The page sent a PIN_CODE; the backend must never receive the value.
+    page_pin_present: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +98,7 @@ impl Backend for TestBackend {
             serials: request.serials.clone(),
             tin: request.tin.clone(),
             count: request.count,
-            pin: request.pin.as_ref().map(|p| p.as_str().to_owned()),
+            page_pin_present: request.page_pin_present,
         });
         match self.mode {
             Mode::Approve => self.sample.with_key(request, sign),
@@ -182,7 +183,7 @@ fn signing_commands_succeed_over_websocket_and_verify() {
             reply["CERT_CHAIN"],
             fixtures()["certificate"]["pki_path_base64"]
         );
-        // The PIN is used, never returned.
+        // The PIN in the request is ignored and the reply never echoes it.
         assert_eq!(reply["PIN_CODE"], "");
         let algorithm = if code == "CER_001" {
             Algorithm::Sha1Rsa
@@ -214,7 +215,8 @@ fn signing_commands_succeed_over_websocket_and_verify() {
         assert_eq!(s.origin, ORIGIN);
         assert_eq!(s.serials, std::slice::from_ref(&serial));
         assert_eq!(s.tin, None);
-        assert_eq!(s.pin.as_deref(), Some(pin));
+        // The page PIN is reported to the prompt only; it is not a credential.
+        assert!(s.page_pin_present);
     }
     assert_eq!(seen[2].count, 2);
 

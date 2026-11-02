@@ -11,7 +11,7 @@ export interface KeyValue {
 /** Label / value rows, e.g. signature checks or certificate details. */
 export function KeyValueList({ items, className, labelWidth = "11rem" }: { items: KeyValue[]; className?: string; labelWidth?: string }) {
   return (
-    <dl className={cn("divide-y divide-separator text-[13px]", className)}>
+    <dl className={cn("divide-y divide-separator text-sm", className)}>
       {items.map((it, i) => (
         <div key={i} className="grid items-start gap-3 px-4 py-2.5" style={{ gridTemplateColumns: `${it.icon ? "1rem " : ""}${labelWidth} minmax(0, 1fr)` }}>
           {it.icon && <span className="mt-0.5 flex">{it.icon}</span>}

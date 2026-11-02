@@ -1,98 +1,150 @@
 import { cn, Tooltip } from "@heroui/react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "react-aria-components";
 import type { ServiceState } from "../../ipc/api";
 import { useServices } from "../../queries";
 import { useApp } from "../../stores/app";
-import { StatusDot } from "../ui/StatusChip";
+import { StatusDot, type Tone } from "../ui/StatusChip";
 import { ServiceLogo, serviceBrands } from "../ServiceBrand";
-import { navGroups, settingsNav, type NavItem } from "./nav";
+import { navGroups, type NavGroup, type NavItem } from "./nav";
+import { useNarrow } from "./useRail";
+
+const focus = "outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-background";
+
+function RailTip({ label, rail, children }: { label: string; rail: boolean; children: React.ReactElement }) {
+  if (!rail) return children;
+  return (
+    <Tooltip delay={200} closeDelay={0}>
+      {children}
+      <Tooltip.Content placement="right">{label}</Tooltip.Content>
+    </Tooltip>
+  );
+}
 
 function NavLink({ item, rail }: { item: NavItem; rail: boolean }) {
   const route = useApp((s) => s.route);
   const setRoute = useApp((s) => s.setRoute);
   const active = route === item.route;
   const Icon = item.icon;
-  const link = (
-    <Button
-      aria-label={item.label}
-      aria-current={active ? "page" : undefined}
-      onPress={() => setRoute(item.route)}
-      className={cn(
-        "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] font-medium outline-none transition-colors",
-        "focus-visible:ring-2 focus-visible:ring-focus",
-        rail && "justify-center px-0",
-        active
-          ? "bg-accent/10 text-accent-text ring-1 ring-accent/20"
-          : "text-muted hover:bg-accent/[0.06] hover:text-foreground",
-      )}
-    >
-      <Icon className={cn("size-4 shrink-0", active ? "text-accent-text" : "text-muted")} strokeWidth={2} />
-      {!rail && <span className="truncate">{item.label}</span>}
-    </Button>
-  );
-  if (!rail) return link;
   return (
-    <Tooltip delay={200} closeDelay={0}>
-      {link}
-      <Tooltip.Content placement="right">{item.label}</Tooltip.Content>
-    </Tooltip>
+    <RailTip label={item.label} rail={rail}>
+      <Button
+        aria-label={item.label}
+        aria-current={active ? "page" : undefined}
+        onPress={() => setRoute(item.route)}
+        className={cn(
+          "relative flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150",
+          focus,
+          rail && "justify-center px-0",
+          active
+            ? "bg-nav-selected font-semibold text-foreground shadow-[var(--card-shadow)]"
+            : "text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground pressed:bg-foreground/[0.08]",
+        )}
+      >
+        {/* Windows 11 navigation pill marks the current page. */}
+        {active && <span aria-hidden="true" className="absolute top-1/2 left-0 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent" />}
+        <Icon className={cn("size-4 shrink-0", active ? "text-accent-text" : "text-muted")} strokeWidth={active ? 2.2 : 1.9} />
+        {!rail && <span className="truncate">{item.label}</span>}
+      </Button>
+    </RailTip>
   );
 }
 
+function Group({ group, rail }: { group: NavGroup; rail: boolean }) {
+  const id = `nav-${group.label}`;
+  return (
+    <div role="group" aria-labelledby={rail ? undefined : id} aria-label={rail ? group.label : undefined} className="flex flex-col gap-0.5">
+      {rail ? (
+        <div aria-hidden="true" className="mx-3 my-2 h-px bg-border" />
+      ) : (
+        <div id={id} className="mt-3 mb-1 px-3 text-xs font-medium text-muted">
+          {group.label}
+        </div>
+      )}
+      {group.items.map((item) => (
+        <NavLink key={item.route} item={item} rail={rail} />
+      ))}
+    </div>
+  );
+}
+
+function serviceTone(state?: ServiceState): { tone: Tone; text: string } {
+  if (!state) return { tone: "neutral", text: "…" };
+  if (state.available === false) return { tone: "neutral", text: "Chưa sẵn sàng" };
+  if (state.running) return { tone: "ok", text: state.address?.split(":")[1] ?? "Đang chạy" };
+  if (state.error) return { tone: "fail", text: "Lỗi" };
+  return { tone: "neutral", text: "Tắt" };
+}
+
 function ServiceLine({ service, state, rail }: { service: keyof typeof serviceBrands; state?: ServiceState; rail: boolean }) {
-  const { name, version } = serviceBrands[service];
-  const tone = state?.running ? "ok" : state?.error ? "fail" : "neutral";
-  const port = state?.address?.split(":")[1];
-  const unavailable = state?.available === false;
-  const title = `${name} ${version}: ${unavailable ? state.unavailableReason : port ? `cổng ${port}` : (state?.error ?? "tắt")}`;
+  const { name } = serviceBrands[service];
+  const { tone, text } = serviceTone(state);
   if (rail)
     return (
-      <span title={title} className="relative grid size-6 place-items-center">
-        <ServiceLogo service={service} className="size-6 object-contain" />
-        <span className="absolute -right-1 -bottom-0.5"><StatusDot tone={tone} /></span>
+      <span className="relative grid size-6 place-items-center">
+        <ServiceLogo service={service} className="size-5 object-contain" />
+        <span className="absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-background">
+          <StatusDot tone={tone} />
+        </span>
       </span>
     );
   return (
-    <div className="flex items-center gap-2 text-xs" title={title}>
-      <ServiceLogo service={service} className="size-5 shrink-0 object-contain" />
+    <span className="flex items-center gap-2 text-xs">
+      <ServiceLogo service={service} className="size-4 shrink-0 object-contain" />
+      <span className="min-w-0 flex-1 truncate text-foreground/85">{name}</span>
       <StatusDot tone={tone} />
-      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-      <span className="max-w-20 shrink-0 text-right font-mono text-[11px] leading-tight text-muted">{unavailable ? "chưa sẵn sàng" : port ?? "tắt"}</span>
-    </div>
+      <span className={cn("shrink-0 tabular-nums", tone === "ok" ? "font-mono text-foreground/85" : "text-muted", tone === "fail" && "text-danger")}>{text}</span>
+    </span>
   );
 }
 
 export function Sidebar({ rail }: { rail: boolean }) {
   const services = useServices();
   const setRoute = useApp((s) => s.setRoute);
+  const collapsed = useApp((s) => s.sidebarCollapsed);
+  const setCollapsed = useApp((s) => s.setSidebarCollapsed);
+  const wide = !useNarrow();
+  const esign = serviceTone(services.data?.esign);
+  const ctsign = serviceTone(services.data?.ctsign);
+  const summary = `Dịch vụ kết nối: ${serviceBrands.esign.name} ${esign.text}, ${serviceBrands.ctsign.name} ${ctsign.text}`;
   return (
-    <nav aria-label="Điều hướng" className={cn("flex shrink-0 flex-col pb-2", rail ? "w-14 px-2" : "w-[232px] px-3")}>
-      {navGroups.map((g) => (
-        <div key={g.label} className="mt-3 flex flex-col gap-0.5 first:mt-1">
-          {rail ? (
-            <div className="mx-2 mb-1.5 h-px bg-border first:hidden" />
-          ) : (
-            <div className="px-2.5 pb-1 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">{g.label}</div>
-          )}
-          {g.items.map((item) => (
-            <NavLink key={item.route} item={item} rail={rail} />
-          ))}
-        </div>
-      ))}
-      <div className="mt-auto flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => setRoute("services")}
-          className={cn(
-            "flex cursor-pointer flex-col gap-1.5 rounded-lg border border-border bg-surface/60 text-left transition-colors hover:bg-surface",
-            rail ? "items-center px-0 py-2" : "px-3 py-2.5",
-          )}
-        >
-          {!rail && <div className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Dịch vụ cục bộ</div>}
-          <ServiceLine service="esign" state={services.data?.esign} rail={rail} />
-          <ServiceLine service="ctsign" state={services.data?.ctsign} rail={rail} />
-        </button>
-        <NavLink item={settingsNav} rail={rail} />
+    <nav aria-label="Điều hướng chính" className={cn("flex shrink-0 flex-col pb-2", rail ? "w-14 px-2" : "w-[220px] px-2.5")}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+        {navGroups.map((g) => (
+          <Group key={g.label} group={g} rail={rail} />
+        ))}
+      </div>
+      <div className="flex flex-col gap-1 border-t border-border pt-2">
+        <RailTip label={summary} rail={rail}>
+          <Button
+            aria-label={summary}
+            onPress={() => setRoute("services")}
+            className={cn(
+              "flex cursor-pointer flex-col gap-1.5 rounded-lg text-left transition-colors hover:bg-foreground/[0.05]",
+              focus,
+              rail ? "items-center px-0 py-2" : "px-3 py-2",
+            )}
+          >
+            <ServiceLine service="esign" state={services.data?.esign} rail={rail} />
+            <ServiceLine service="ctsign" state={services.data?.ctsign} rail={rail} />
+          </Button>
+        </RailTip>
+        {wide && (
+          <RailTip label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} rail={rail}>
+            <Button
+              aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+              onPress={() => setCollapsed(!collapsed)}
+              className={cn(
+                "flex h-8 cursor-pointer items-center gap-3 rounded-lg px-3 text-xs text-muted transition-colors hover:bg-foreground/[0.05] hover:text-foreground",
+                focus,
+                rail && "justify-center px-0",
+              )}
+            >
+              {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+              {!rail && "Thu gọn"}
+            </Button>
+          </RailTip>
+        )}
       </div>
     </nav>
   );

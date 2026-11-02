@@ -51,10 +51,11 @@ export const caBrands: Brand[] = [
   { key: "mk-ca", name: "MK CA", short: "MK", color: "#455a64", match: /\bmk[- ]?ca\b|mk hi-?tek/i, support: "none" },
 ];
 
+// "Chưa test" and "Chưa có bộ kết nối" never mean "không hỗ trợ": nothing has been tried yet.
 export const supportLabel: Record<Support, string> = {
-  verified: "Đã đọc (Windows)",
+  verified: "Đã kiểm chứng",
   driver: "Chưa test",
-  none: "Chưa hỗ trợ",
+  none: "Chưa có bộ kết nối",
 };
 
 export const tokenBrands: Brand[] = [

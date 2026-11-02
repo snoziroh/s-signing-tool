@@ -179,6 +179,201 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
             certificates: certs.certificates.slice(0, 2),
           },
         ];
+      case "provider_status":
+        return {
+          nativeOnly: false,
+          providers: [
+            {
+              provider: "native_pcsc",
+              available: true,
+              detail: "PC/SC: 2 card(s) present",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: false,
+                keyAssociation: false,
+                authentication: "none",
+                signing: "none",
+                sessionLifecycle: false,
+                removalDetection: true,
+              },
+            },
+            {
+              provider: "vendor_pkcs11",
+              available: true,
+              detail: "3 PKCS#11 module(s) discovered",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: true,
+                keyAssociation: true,
+                authentication: "app_pin",
+                signing: "raw_rsa_digest",
+                sessionLifecycle: true,
+                removalDetection: true,
+              },
+            },
+            {
+              provider: "windows_crypto",
+              available: true,
+              detail: "CurrentUser\\My enumerates read-only",
+              capabilities: {
+                discovery: true,
+                certificateEnumeration: true,
+                keyAssociation: true,
+                authentication: "os_prompt",
+                signing: "raw_rsa_digest",
+                sessionLifecycle: true,
+                removalDetection: false,
+              },
+            },
+          ],
+          readers: [
+            {
+              reader: "SecureMetric ST3Ace 0",
+              atrHex: "3B9F958131FE9F006646530510523971DF00001500006D",
+              family: null,
+              states: ["DEVICE_DETECTED", "VENDOR_MIDDLEWARE_AVAILABLE", "MIDDLEWARE_REQUIRED"],
+              nativeBlocker: "atr_not_matched",
+              nativeDetail: "ATR does not match a confirmed native device profile",
+              usable: ["vendor_pkcs11"],
+              selected: "vendor_pkcs11",
+              fallbackUsed: true,
+              policyRefusal: null,
+            },
+            {
+              reader: "FT ePass2003Auto 0",
+            readerless: false,
+              atrHex: "3B9F958131FE9F006646530510523971DF00001500006D",
+              family: "Feitian ePass2003 / FTCOS (FPT-CA)",
+              states: [
+                "DEVICE_DETECTED",
+                "PROTOCOL_CANDIDATE",
+                "VENDOR_MIDDLEWARE_AVAILABLE",
+                "MIDDLEWARE_REQUIRED",
+              ],
+              nativeBlocker: "application_unconfirmed",
+              nativeDetail: "ATR matches the verified family, but the application profile and SCP01 credentials are unavailable",
+              usable: ["vendor_pkcs11"],
+              selected: "vendor_pkcs11",
+              fallbackUsed: true,
+              policyRefusal: null,
+            },
+          ],
+          errors: [],
+        };
+      case "readerless_tokens":
+        return ["USB Token 2000Auto (E:)"];
+      case "middleware_status":
+      case "rescan_middleware":
+        return [
+          {
+            reader: "FT ePass2003Auto 0",
+            source: "usb_embedded",
+            sourceLabel: "USB Embedded",
+            status: "resolved",
+            connected: true,
+            progression: [
+              { step: "usb_token_detected", state: "done", detail: "FT ePass2003Auto 0" },
+              { step: "virtual_cd_rom_identified", state: "done", detail: "E:" },
+              { step: "embedded_installer_found", state: "done", detail: "fptca_v4_installer.exe" },
+              { step: "middleware_verified", state: "done", detail: "fptca_v4.dll" },
+              { step: "pkcs11_initialized", state: "done", detail: "isolated worker" },
+              { step: "certificates_discovered", state: "done", detail: "2 certificates" },
+              { step: "certificate_selection_available", state: "done", detail: "2 fingerprints" },
+            ],
+            certificates: certs.certificates.map((c) => ({
+              fingerprintSha256: "5d7418b7a512bd36b8da784a616518b49bac5eaf6650e28dd97f95a4c31484dd",
+              subject: c.subject,
+              serial: c.id,
+              keyIdHex: "",
+              hasPrivateKey: false,
+            })),
+            installer: { path: "E:\\fptca_v4_installer.exe", sha256: "9BA07368BFE8E0AB5990A4E262CEF3028989F68C66C4A316717DFB8B79A2ED55", trusted: true, signature: { status: "valid", signerSubject: "MOBILE-ID TECHNOLOGIES AND SERVICES JOINT STOCK COMPANY" } },
+            selectedModule: { path: "C:\\…\\modules\\fptca_v4.dll", sha256: "D5FBF36D2A586FBCD2DF69C10183F9E15C82801CC5CED5D8F35E017F7579188E", architecture: "x64", archivePath: "$_2_\\fptca_v4.dll" },
+            attempts: [{ source: "usb_embedded", ok: true, detail: "2 certificate(s)" }],
+            errors: [],
+            legacyInProcessPath: false,
+            setup: {
+              drive: "E:\\",
+              capacityBytes: null,
+              skipped: null,
+              autorun: null,
+              packages: [
+                {
+                  name: "fptca_v4_installer.exe",
+                  path: "E:\\fptca_v4_installer.exe",
+                  kind: "executable",
+                  launchedByAutorun: false,
+                  size: 1934664,
+                  sha256: "9BA07368BFE8E0AB5990A4E262CEF3028989F68C66C4A316717DFB8B79A2ED55",
+                  format: "nsis",
+                  architecture: null,
+                  signature: { status: "valid", signerSubject: "MOBILE-ID TECHNOLOGIES AND SERVICES JOINT STOCK COMPANY", catalogSignature: false },
+                },
+              ],
+              truncated: false,
+            },
+          },
+          // Visual QA: the reference sample seen on the desktop, a CD-only token with no verified middleware.
+          {
+            reader: "USB Token 2000Auto (E:)",
+            readerless: true,
+            source: null,
+            sourceLabel: null,
+            status: "unsupported",
+            connected: false,
+            progression: [
+              { step: "usb_token_detected", state: "done", detail: "USB Token 2000Auto (E:)" },
+              { step: "virtual_cd_rom_identified", state: "done", detail: "E:\\" },
+              { step: "embedded_installer_found", state: "failed", detail: "no installer matched the reference hash, size, signature and signer" },
+              { step: "fallback_bundled", state: "skipped", detail: "no DigiCore-bundled middleware is packaged" },
+              { step: "unsupported", state: "failed", detail: "no device-compatible middleware source" },
+            ],
+            certificates: [],
+            installer: null,
+            selectedModule: null,
+            attempts: [
+              {
+                source: "usb_embedded",
+                ok: false,
+                detail: "E:\\SAFE-CA.exe: installer SHA-256 is not a recorded reference; installer size 974560 does not match the recorded 1934664; Authenticode signer is not the recorded publisher",
+              },
+              { source: "system_installed", ok: false, detail: "no token certificate through this source" },
+            ],
+            errors: [],
+            legacyInProcessPath: false,
+            setup: {
+              drive: "E:\\",
+              capacityBytes: 1054720,
+              skipped: null,
+              autorun: { open: "loader.exe", label: null },
+              packages: [
+                {
+                  name: "loader.exe",
+                  path: "E:\\loader.exe",
+                  kind: "executable",
+                  launchedByAutorun: true,
+                  size: 21392,
+                  sha256: "2A470EBAB5187483B3473B1C18E8A82BBA8017B2F134BBB0FB7534CEFEF1F497",
+                  format: "pe",
+                  architecture: "x86",
+                  signature: { status: "valid", signerSubject: "Feitian Technologies Co., Ltd.", catalogSignature: false },
+                },
+                {
+                  name: "SAFE-CA.exe",
+                  path: "E:\\SAFE-CA.exe",
+                  kind: "executable",
+                  launchedByAutorun: false,
+                  size: 974560,
+                  sha256: "58E50EA64D12225C58572D8EAFEF07D97056A2281F8A99CCAE14222056A286CE",
+                  format: "nsis",
+                  architecture: "x86",
+                  signature: { status: "valid", signerSubject: "Feitian Technologies Co., Ltd.", catalogSignature: false },
+                },
+              ],
+              truncated: false,
+            },
+          },
+        ];
       case "offline_status":
         return "Đã chọn XML. Ký XMLDSig tờ khai chưa được triển khai.";
       case "activity_list":
@@ -187,6 +382,22 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
         activity = [];
         return null;
       case "esign_pending":
+        // Visual QA only: http://localhost:1420/?preview=browser-sign shows an approval prompt.
+        return new URLSearchParams(location.search).get("preview") === "browser-sign"
+          ? {
+              id: 1,
+              code: "ONLINE_XML_CER_001",
+              origin: "https://thuedientu.gdt.gov.vn",
+              count: 1,
+              fingerprint: "9f2c6a1d0b7e4c3a8f5d2e1b6c9a0f4e7d3b2a1c8e5f6d9b0a3c7e4f1d2b5a6c",
+              sha1: true,
+              serials: [certs.certificates[1].id],
+              tin: "0318119134",
+              pinProvided: true,
+              certificates: certs.certificates,
+              timeoutSecs: 300,
+            }
+          : null;
       case "esign_answer":
         return null;
       default:

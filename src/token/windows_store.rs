@@ -313,12 +313,23 @@ fn collect(store: HCERTSTORE, in_memory: bool) -> Vec<StoreCert> {
 }
 
 /// Certificates with a private key in CurrentUser\My.
+///
+/// The store is opened read-only, which is all enumeration needs. Opening it
+/// read-write (as `CertOpenSystemStoreW` does) requires write access to the
+/// user's registry and fails under a restricted token even though nothing is
+/// written; that made the enumeration untestable outside a full user session.
 pub fn personal() -> Result<Vec<StoreCert>, String> {
     let name: Vec<u16> = "MY".encode_utf16().chain([0]).collect();
     // SAFETY: opens the per-user system store by name; closed below (contexts
-    // keep their own references).
+    // keep their own references). CERT_STORE_PROV_SYSTEM_W takes a wide string.
     unsafe {
-        let store = CertOpenSystemStoreW(0, name.as_ptr());
+        let store = CertOpenStore(
+            CERT_STORE_PROV_SYSTEM_W,
+            0,
+            0,
+            CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG,
+            name.as_ptr() as *const std::ffi::c_void,
+        );
         if store.is_null() {
             return Err(format!(
                 "không mở được kho chứng thư: {}",
@@ -355,5 +366,20 @@ pub fn import_pfx_ephemeral(pfx: &[u8], password: &str) -> Result<Vec<StoreCert>
         let certs = collect(store, true);
         CertCloseStore(store, 0);
         Ok(certs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Enumeration must not need write access to the user's registry: this test
+    /// passes in a restricted session where the read-write open is denied.
+    #[test]
+    fn personal_store_enumerates_through_a_read_only_open() {
+        let certs = personal().expect("CurrentUser\\My opens read-only");
+        for cert in &certs {
+            assert!(x509_parser::parse_x509_certificate(&cert.der()).is_ok());
+        }
     }
 }

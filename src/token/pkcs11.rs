@@ -36,6 +36,12 @@ pub fn open(module: &Path) -> Result<Pkcs11> {
     crate::token::context(module).map_err(|e| e.to_string().into())
 }
 
+/// Worker-only: opens a module that the isolated worker process loads. Every
+/// other caller uses `open`, which refuses embedded middleware in-process.
+pub fn open_in_worker(module: &Path) -> Result<Pkcs11> {
+    crate::token::worker_context(module).map_err(|e| e.to_string().into())
+}
+
 pub fn tokens(ctx: &Pkcs11) -> Result<Value> {
     let mut result = vec![];
     for (slot, info) in
@@ -347,6 +353,18 @@ pub fn certificate_by_id(ctx: &Pkcs11, slot_id: u64, id: &[u8]) -> Result<Vec<u8
         }
     }
     Err("certificate DER is unavailable".into())
+}
+
+/// Whether a private-key object with this CKA_ID is visible without logging in.
+/// Most tokens hide `CKA_PRIVATE` objects until login, so `false` means "not
+/// observed", never "the key does not exist". Signing re-checks after login.
+pub fn private_key_visible(ctx: &Pkcs11, slot_id: u64, id: &[u8]) -> Result<bool> {
+    let session = ctx.open_ro_session(find_slot(ctx, slot_id)?)?;
+    let keys = session.find_objects(&[
+        Attribute::Class(ObjectClass::PRIVATE_KEY),
+        Attribute::Id(id.to_vec()),
+    ])?;
+    Ok(keys.len() == 1)
 }
 
 // Signs the supplied bytes once. This is RSA/SHA-256, not an XMLDSig or PDF container.

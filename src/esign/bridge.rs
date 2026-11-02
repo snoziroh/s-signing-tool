@@ -8,9 +8,10 @@
 // certificates that pass and the user chooses; `legacy::sign_request` checks
 // the chosen certificate again before and after signing.
 //
-// PIN: the user types it in the app's prompt. A non-empty PIN_CODE in the
-// request is used only when the user leaves the prompt empty. The PIN is
-// never logged and never returned (the reply's PIN_CODE is always empty).
+// PIN: the user types it in the app's prompt. A `PIN_CODE` in the web request is
+// **never used**: it is recorded only as "the page tried to supply a PIN" so the
+// prompt can warn the user. The PIN is never logged and never returned (the
+// reply's PIN_CODE is always empty).
 //
 // SHA-1 policy: CER_001 is SHA1withRSA in the original plugin, and the portal
 // verifies it as such, so SHA-1 is allowed for CER_001 only. The ONLINE_*
@@ -35,6 +36,16 @@ pub fn is_signing_command(code: &str) -> bool {
         .any(|c| c.eq_ignore_ascii_case(code))
 }
 
+/// Longest PIN the desktop prompt accepts. Real tokens use far fewer characters,
+/// and the bound keeps a malformed value from reaching a login attempt.
+pub const MAX_PIN_LEN: usize = 64;
+
+/// Whether a page tried to supply a PIN. The value itself is discarded at parse
+/// time: no web-supplied PIN may ever reach a token login.
+fn page_supplied_pin(raw: &str) -> bool {
+    !raw.is_empty() && raw.len() <= MAX_PIN_LEN && !raw.chars().any(char::is_control)
+}
+
 /// What a browser signing request asks for, without the data to sign.
 pub struct KeyRequest {
     /// Upper-case command code.
@@ -47,8 +58,9 @@ pub struct KeyRequest {
     pub tin: Option<String>,
     /// Number of values to sign.
     pub count: usize,
-    /// PIN_CODE from the request, when non-empty.
-    pub pin: Option<Zeroizing<String>>,
+    /// The page sent a non-empty `PIN_CODE`. It is never used; the prompt warns
+    /// the user and requires the PIN to be typed in the app.
+    pub page_pin_present: bool,
     constraints: Value,
 }
 
@@ -76,9 +88,7 @@ impl KeyRequest {
                 Vec::new()
             },
             tin: checked("CHECK_TIN").then(|| text("TIN_VALID").to_owned()),
-            pin: Some(text("PIN_CODE"))
-                .filter(|p| !p.is_empty())
-                .map(|p| Zeroizing::new(p.to_owned())),
+            page_pin_present: page_supplied_pin(text("PIN_CODE")),
             constraints: json!({
                 "CHECK_CERT_SERIAL": text("CHECK_CERT_SERIAL"),
                 "SERIAL_NUMBER": text("SERIAL_NUMBER"),
@@ -186,4 +196,38 @@ pub fn describe(cert_der: &[u8]) -> (String, String) {
     crate::ctsign::certificate::describe(cert_der)
         .map(|info| (info.serinumber, info.subject))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod pin_policy_tests {
+    use super::KeyRequest;
+    use serde_json::json;
+
+    #[test]
+    fn a_page_supplied_pin_is_never_a_credential() {
+        let input = json!({
+            "CODE": "ONLINE_XML_CER_001",
+            "PIN_CODE": "123456",
+            "SERIAL_NUMBER": "1",
+            "CHECK_CERT_SERIAL": "true",
+        });
+        let request = KeyRequest::from_input(&input, "https://portal.example");
+        // The only trace of the page PIN is this flag. `KeyRequest` has no field
+        // that can carry the PIN to a token login.
+        assert!(request.page_pin_present);
+        assert_eq!(request.serials, vec!["1".to_string()]);
+    }
+
+    #[test]
+    fn an_empty_or_malformed_page_pin_is_not_even_flagged() {
+        for value in [json!(""), json!("1234\n"), json!(&"9".repeat(65))] {
+            let input = json!({
+                "CODE": "CER_001",
+                "PIN_CODE": value,
+                "SERIAL_NUMBER": "1",
+                "CHECK_CERT_SERIAL": "true",
+            });
+            assert!(!KeyRequest::from_input(&input, "https://portal.example").page_pin_present);
+        }
+    }
 }

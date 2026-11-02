@@ -17,7 +17,7 @@ fn version_reports_protocol_and_capabilities() {
     assert_eq!(response["architecture"], std::env::consts::ARCH);
     assert_eq!(
         response["capabilities"],
-        serde_json::json!(["probe-token", "probe-cert", "sign-digest"])
+        serde_json::json!(["probe-token", "probe-cert", "probe-evidence", "sign-digest"])
     );
 }
 
@@ -29,6 +29,8 @@ fn invalid_operations_and_arguments_never_emit_success_json() {
         vec!["sign"],
         vec!["probe-token", "relative.dll"],
         vec!["probe-cert"],
+        vec!["probe-evidence"],
+        vec!["probe-evidence", "relative.dll", "00"],
     ] {
         let output = worker().args(arguments).output().unwrap();
         assert_eq!(output.status.code(), Some(1));
@@ -46,7 +48,10 @@ fn signing_rejects_bad_frames_before_loading_a_module() {
         [18u32.to_le_bytes().as_slice(), b"{\"pin\":\"test-only\""].concat(),
     ] {
         let mut child = worker()
-            .args(["sign-digest", env!("CARGO_BIN_EXE_digicore-signing-tool-token-worker")])
+            .args([
+                "sign-digest",
+                env!("CARGO_BIN_EXE_digicore-signing-tool-token-worker"),
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -59,4 +64,3 @@ fn signing_rejects_bad_frames_before_loading_a_module() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains("test-only"));
     }
 }
-

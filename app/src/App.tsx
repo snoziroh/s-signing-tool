@@ -11,7 +11,6 @@ import { HistoryView } from "./components/views/HistoryView";
 import { ServicesView } from "./components/views/ServicesView";
 import { SettingsView } from "./components/views/SettingsView";
 import { SignView } from "./components/views/SignView";
-import { TestsView } from "./components/views/TestsView";
 import { VerifyView } from "./components/views/VerifyView";
 import { api, isTauri } from "./ipc/api";
 import { useUsbWatcher } from "./lib/usb";
@@ -61,7 +60,6 @@ const views = {
   verify: VerifyView,
   history: HistoryView,
   services: ServicesView,
-  tests: TestsView,
   settings: SettingsView,
 };
 
@@ -75,15 +73,26 @@ export default function App() {
   const View = views[route];
   return (
     <div className="flex h-full flex-col bg-background">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Bỏ qua đến nội dung chính
+      </a>
       <TitleBar rail={rail} />
       {info.data?.fixtureMode && (
-        <div role="status" className="bg-warning-soft px-4 py-2 text-center text-sm font-semibold">
+        <div role="status" className="border-y border-warning/30 bg-warning-soft px-4 py-1.5 text-center text-sm font-semibold text-warning-soft-foreground">
           TEST FIXTURES ONLY · Chứng thư tổng hợp · Không đọc token hoặc kho chứng thư cá nhân
         </div>
       )}
       <div className="flex min-h-0 flex-1">
         <Sidebar rail={rail} />
-        <main className="mr-2 mb-2 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--card-shadow)]">
+        {/* Windows 11 layering: the work surface sits on the shell, rounded only where it meets it. */}
+        <main
+          id="main"
+          tabIndex={-1}
+          className="min-w-0 flex-1 overflow-hidden rounded-tl-xl border-t border-l border-border bg-surface outline-none"
+        >
           <View />
         </main>
       </div>

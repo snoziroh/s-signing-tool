@@ -2,11 +2,11 @@
 use std::path::Path;
 
 #[cfg(windows)]
-pub(super) struct WindowsModule(windows_sys::Win32::Foundation::HMODULE);
+pub(crate) struct WindowsModule(windows_sys::Win32::Foundation::HMODULE);
 
 #[cfg(windows)]
 impl WindowsModule {
-    pub(super) fn load(path: &Path) -> std::io::Result<Self> {
+    pub(crate) fn load(path: &Path) -> std::io::Result<Self> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::System::LibraryLoader::{
             LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW,

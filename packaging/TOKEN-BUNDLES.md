@@ -17,6 +17,11 @@ Lần thử gói mới ngày 21/10/2026: cả hai bộ kết nối Windows khở
 
 `token-connectors.local.json` chỉ định chính xác từng tệp, SHA-256, nền tảng, kiến trúc và mức bằng chứng. Các tệp nhị phân nguồn là dữ liệu cục bộ, không nằm trong Git. Manifest này phục vụ bản build thử nội bộ; chưa xác nhận điều kiện phân phối lại thành phần bên thứ ba cho bản phát hành công khai.
 
+Từ M6, cấu hình gói mặc định không còn khai báo tài nguyên hãng; bản tương thích dùng lớp
+`packaging/variants/compatibility-vendor.conf.json` và chỉ đóng gói DLL khi có quyền phân
+phối lại. Xem `packaging/VARIANTS.md`. Các lệnh dưới đây vẫn dùng manifest cục bộ và tạo
+`tauri.tokens.conf.json` riêng, nên không bị ảnh hưởng.
+
 Từ thư mục gốc, dùng một thư mục đầu ra mới có thư mục cha tồn tại:
 
 ```powershell

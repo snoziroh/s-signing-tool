@@ -1,0 +1,7 @@
+# M2 security notes
+
+No native authentication, signing, APDU endpoint or web PIN route was introduced. Transport command creation and PC/SC transmit are internal and unreachable from user input; no device-specific commands are enabled. Transport does not log buffers. The certificate parser returns potentially sensitive certificate data in the existing model; do not log it. ATR can identify a token and should be handled as sensitive operational metadata.
+
+Legacy ESIGN bridge currently uses UI PIN or falls back to request PIN (app/src-tauri/src/bridge.rs); CTSIGN API uses permissive CORS (src/ctsign/api.rs). ESIGN WebSocket has origin/host/path checks, which do not establish authorization for all bridges. These are legacy risks, not fixed by the new parser. Before exposing a native provider, reject remote PIN at its own boundary, collect PIN via trusted UI, bind consent to operation/document and enforce origin plus session authorization; add contract and security tests, and plan legacy migration separately. Native signing and authentication remain disabled.
+
+PC/SC transmit is synchronous: pre-dispatch cancellation/deadline and rejection of late results do not interrupt an in-flight driver call. Run outside UI thread; hard deadline and reliable teardown require a separately supervised worker process and tests. Context cancellation is not asserted to cancel transmit. Removal, reset and sharing violations invalidate session state; new transport primitives classify them but are not a complete session manager.
