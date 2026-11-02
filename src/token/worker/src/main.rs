@@ -14,7 +14,7 @@ pub mod pkcs11;
 pub mod worker_protocol;
 
 pub mod token {
-    pub use crate::context::context;
+    pub use crate::context::{context, worker_context};
     pub use crate::loader;
     pub use crate::pe;
     pub use crate::worker_protocol;

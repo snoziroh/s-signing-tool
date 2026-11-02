@@ -1,5 +1,5 @@
 import { cn, Tooltip } from "@heroui/react";
-import { ChevronRight, PanelLeftClose, PanelLeftOpen, Wrench } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "react-aria-components";
 import type { ServiceState } from "../../ipc/api";
 import { useServices } from "../../queries";
@@ -51,51 +51,19 @@ function NavLink({ item, rail }: { item: NavItem; rail: boolean }) {
 }
 
 function Group({ group, rail }: { group: NavGroup; rail: boolean }) {
-  const route = useApp((s) => s.route);
-  const advancedOpen = useApp((s) => s.advancedOpen);
-  const setAdvancedOpen = useApp((s) => s.setAdvancedOpen);
-  const holdsActive = group.items.some((i) => i.route === route);
-  const open = !group.advanced || advancedOpen || holdsActive;
   const id = `nav-${group.label}`;
   return (
     <div role="group" aria-labelledby={rail ? undefined : id} aria-label={rail ? group.label : undefined} className="flex flex-col gap-0.5">
-      {rail && group.advanced ? (
-        <>
-          <div aria-hidden="true" className="mx-3 my-2 h-px bg-border" />
-          {/* Closed by default in the rail too: one quiet toggle instead of the technical icons. */}
-          <RailTip label={open ? "Ẩn công cụ nâng cao" : "Hiện công cụ nâng cao"} rail>
-            <Button
-              aria-label="Nâng cao"
-              aria-expanded={open}
-              isDisabled={holdsActive}
-              onPress={() => setAdvancedOpen(!advancedOpen)}
-              className={cn("flex h-8 w-full cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-foreground/[0.05] hover:text-foreground", focus)}
-            >
-              <Wrench className="size-4" />
-              <ChevronRight className={cn("size-3 transition-transform duration-150", open && "rotate-90")} />
-            </Button>
-          </RailTip>
-        </>
-      ) : rail ? (
+      {rail ? (
         <div aria-hidden="true" className="mx-3 my-2 h-px bg-border" />
-      ) : group.advanced ? (
-        <button
-          type="button"
-          id={id}
-          aria-expanded={open}
-          disabled={holdsActive}
-          onClick={() => setAdvancedOpen(!advancedOpen)}
-          className={cn("mt-3 mb-1 flex h-7 cursor-pointer items-center gap-1 rounded-md px-3 text-xs font-medium text-muted hover:text-foreground disabled:cursor-default disabled:hover:text-muted", focus)}
-        >
-          {group.label}
-          <ChevronRight className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")} />
-        </button>
       ) : (
         <div id={id} className="mt-3 mb-1 px-3 text-xs font-medium text-muted">
           {group.label}
         </div>
       )}
-      {open && group.items.map((item) => <NavLink key={item.route} item={item} rail={rail} />)}
+      {group.items.map((item) => (
+        <NavLink key={item.route} item={item} rail={rail} />
+      ))}
     </div>
   );
 }

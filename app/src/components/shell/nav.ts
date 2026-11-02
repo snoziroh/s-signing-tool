@@ -1,4 +1,4 @@
-import { BadgeCheck, FlaskConical, History, PenLine, Plug, Settings, ShieldCheck, Stethoscope, type LucideIcon } from "lucide-react";
+import { BadgeCheck, History, PenLine, Plug, Settings, ShieldCheck, type LucideIcon } from "lucide-react";
 import type { Route } from "../../stores/app";
 
 export interface NavItem {
@@ -12,8 +12,6 @@ export interface NavItem {
 export interface NavGroup {
   label: string;
   items: NavItem[];
-  /** Technical tools: a collapsible group, closed by default. */
-  advanced?: boolean;
 }
 
 export const navGroups: NavGroup[] = [
@@ -31,14 +29,6 @@ export const navGroups: NavGroup[] = [
     items: [
       { route: "services", label: "Dịch vụ kết nối", icon: Plug },
       { route: "settings", label: "Cài đặt", icon: Settings },
-    ],
-  },
-  {
-    label: "Nâng cao",
-    advanced: true,
-    items: [
-      { route: "diagnostics", label: "Chẩn đoán thiết bị", icon: Stethoscope, hint: "PKCS#11, PC/SC, middleware" },
-      { route: "tests", label: "Kiểm thử tích hợp", icon: FlaskConical, hint: "ESIGN, CTSIGN, ký thử" },
     ],
   },
 ];

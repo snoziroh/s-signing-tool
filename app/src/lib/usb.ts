@@ -79,19 +79,23 @@ export function useUsbWatcher() {
     };
 
     // Tokens that show only their virtual CD-ROM raise no PC/SC event, so their drive is polled.
-    // The poll reads the PnP topology only; the costly extraction runs once per plug-in.
-    let drives: string[] | null = null;
+    // Track setup content as well as the drive name: two different tokens can
+    // reuse the same reader label, container ID and drive letter.
+    let drives: { name: string; fingerprint: string }[] | null = null;
     const pollDrives = () =>
-      invoke<string[]>("readerless_tokens")
-        .then((names) => {
+      invoke<{ name: string; fingerprint: string }[]>("readerless_snapshots")
+        .then((next) => {
           if (disposed) return;
-          const key = [...names].sort().join("|");
-          if (drives !== null && key !== [...drives].sort().join("|")) {
-            for (const n of names) if (!drives.includes(n)) toast.ok("Đã cắm USB token", shortName(n));
-            for (const n of drives) if (!names.includes(n)) toast.info("Đã rút USB token", shortName(n));
+          const key = (items: typeof next) => JSON.stringify(items.map((item) => [item.name, item.fingerprint]).sort());
+          if (drives !== null && key(next) !== key(drives)) {
+            for (const n of next) if (!drives.some((old) => old.name === n.name && old.fingerprint === n.fingerprint)) toast.ok("Đã cắm USB token", shortName(n.name));
+            for (const n of drives) if (!next.some((item) => item.name === n.name && item.fingerprint === n.fingerprint)) toast.info("Đã rút USB token", shortName(n.name));
+            qc.setQueryData(keys.middleware, []);
+            qc.setQueryData(keys.tokens, []);
+            refresh();
           }
-          if (drives === null || key !== [...drives].sort().join("|")) qc.invalidateQueries({ queryKey: keys.middleware });
-          drives = names;
+          if (drives === null || key(next) !== key(drives)) qc.invalidateQueries({ queryKey: keys.middleware });
+          drives = next;
         })
         .catch(() => {});
     pollDrives();

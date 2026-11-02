@@ -28,7 +28,6 @@ const MAX_PACKAGES: usize = 64;
 const MAX_DEPTH: usize = 2;
 const OLE_MAGIC: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
-const REPARSE_POINT: u32 = 0x400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -405,6 +404,7 @@ fn signature_of(path: &Path, kind: PackageKind) -> Authenticode {
 #[cfg(windows)]
 fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
     metadata.file_attributes() & REPARSE_POINT != 0
 }
 

@@ -62,6 +62,27 @@ fn reference_installer() -> Option<PathBuf> {
 }
 
 #[test]
+#[ignore = "requires the reference USB token and packaged 7-Zip/worker; read-only"]
+fn usb_resolution_keeps_verified_module_until_the_session_ends() {
+    let topology = topology::discover();
+    let volume = topology.volumes.iter().find(|v| {
+        v.status == topology::AssociationStatus::Verified
+            && digicore_signing::token::embedded::setup::inventory(&v.drive).is_token_volume()
+    }).expect("no verified token setup volume");
+    let resolution = resolver::resolve(&volume.reader, &topology, &resolver::ResolveOptions::default());
+    assert_eq!(resolution.report.status, ResolutionStatus::Resolved, "{:?}", resolution.report.errors);
+    let selected = resolution.report.selected_module.as_ref().unwrap();
+    let module = PathBuf::from(&selected.path);
+    assert!(module.is_file());
+    assert!(!resolution.certificates.is_empty());
+    let client = WorkerClient::for_module(&module).unwrap().expect("worker missing");
+    let evidence = client.evidence(&selected.sha256).unwrap();
+    assert!(!resolver::verify_worker_evidence(&evidence, &module, &selected.sha256, &[]).unwrap().is_empty());
+    drop(resolution);
+    assert!(!module.exists(), "staged middleware must be cleaned after the last owner drops");
+}
+
+#[test]
 fn worker_timeout_is_bounded_and_kills_the_child() {
     let module = worker();
     let client = WorkerClient::new(&module, &module).unwrap();

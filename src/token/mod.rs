@@ -10,7 +10,7 @@ pub mod remote;
 pub mod windows_store;
 pub mod worker_protocol;
 
-pub use context::context;
+pub use context::{context, worker_context};
 
 pub mod feitian;
 pub mod native_certificate;

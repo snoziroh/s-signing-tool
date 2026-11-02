@@ -86,7 +86,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let algorithm = Algorithm::parse(&request.algorithm)?;
         let id = pkcs11::decode_hex(&request.key_id_hex)?;
         let digest = STANDARD.decode(&request.digest_base64)?;
-        let context = pkcs11::open(&module)?;
+        let context = pkcs11::open_in_worker(&module)?;
         let pin = request
             .pin
             .take()
@@ -118,7 +118,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         worker_protocol::write_frame(std::io::stdout().lock(), &response)?;
         return Ok(());
     }
-    let context = pkcs11::open(&module)?;
+    let context = pkcs11::open_in_worker(&module)?;
     let result = match slot {
         Some(slot) => pkcs11::certificates(&context, slot)?,
         None => pkcs11::tokens(&context)?,

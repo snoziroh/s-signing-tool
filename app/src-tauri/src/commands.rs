@@ -24,7 +24,7 @@ use digicore_signing::{
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::Ordering,
+    sync::{atomic::Ordering, Arc},
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -213,7 +213,43 @@ fn scan_tokens(state: &AppState) {
     // Discovery and enumeration go through the same provider contract the
     // compatibility registry uses, so the desktop never has a second, divergent
     // certificate path. Signing still uses the verified `pkcs11`/`Identity` code.
-    let provider = VendorPkcs11Provider::discovered();
+    let topology = digicore_signing::token::embedded::discover_topology();
+    let volumes: Vec<_> = topology.volumes.iter().filter(|v| {
+        v.status == digicore_signing::token::embedded::topology::AssociationStatus::Verified
+            && digicore_signing::token::embedded::setup::inventory(&v.drive).is_token_volume()
+    }).collect();
+    for volume in &volumes {
+        let resolved = digicore_signing::token::embedded::resolve(
+            &volume.reader, &topology, &digicore_signing::token::embedded::ResolveOptions::default(),
+        );
+        let report = &resolved.report;
+        if report.status != digicore_signing::token::embedded::resolver::ResolutionStatus::Resolved {
+            certificate_error.get_or_insert_with(|| format!("{}: {}", volume.reader, report.errors.join("; ")));
+            continue;
+        }
+        let (Some(module), Some(evidence)) = (&report.selected_module, &report.evidence) else { continue };
+        let path = PathBuf::from(&module.path);
+        let stages = Arc::new(resolved.stages);
+        if let Some(token) = &evidence.token {
+            devices.push(serde_json::json!({
+                "module": path, "slot": token.slot, "label": token.label,
+                "manufacturer": token.manufacturer, "model": token.model, "serial": token.serial,
+                "user_pin_locked": token.user_pin_locked
+            }));
+        }
+        for cert in &evidence.certificates {
+            if let (Ok(der), Ok(key_id)) = (STANDARD.decode(&cert.der_base64), digicore_signing::token::pkcs11::decode_hex(&cert.id_hex)) {
+                if !key_id.is_empty() {
+                    found.push(TokenCert { module: path.clone(), slot: cert.slot, key_id, der, stages: Some(stages.clone()) });
+                }
+            }
+        }
+    }
+    // If a token exposes setup software, do not silently switch to a host DLL.
+    // This keeps a failed or untrusted USB package visible to the operator.
+    let provider = VendorPkcs11Provider::with_modules(if digicore_signing::token::embedded::should_scan_host(!volumes.is_empty()) {
+        digicore_signing::token::discovery::modules()
+    } else { Vec::new() });
     match provider.discover() {
         Ok(list) => {
             for device in list {
@@ -230,6 +266,7 @@ fn scan_tokens(state: &AppState) {
                                     slot,
                                     key_id,
                                     der: certificate.der,
+                                    stages: None,
                                 });
                             }
                         }
@@ -335,7 +372,7 @@ pub(crate) fn ensure_loaded(
     state: &AppState,
     serial: &str,
     pin: Option<&str>,
-) -> CmdResult<Vec<u8>> {
+) -> CmdResult<(Vec<u8>, Option<Arc<Vec<digicore_signing::token::embedded::archive::PreparedExtraction>>>)> {
     let pin = pin.filter(|p| !p.is_empty());
     let loaded = state
         .signing
@@ -355,7 +392,7 @@ pub(crate) fn ensure_loaded(
                 return Err("Nhập mã PIN token để ký".into());
             }
         }
-        Some((der, _)) => return Ok(der),
+        Some((der, _)) => return Ok((der, None)),
         None => {}
     }
     let token = state
@@ -373,8 +410,11 @@ pub(crate) fn ensure_loaded(
     let identity =
         signing::open_token(&token.module, token.slot, &token.key_id, pin).map_err(err)?;
     let der = identity.der().to_vec();
+    if der != token.der {
+        return Err("Chứng thư trên token đã thay đổi — hãy bấm Tìm lại".into());
+    }
     state.signing.add(vec![identity]).map_err(err)?;
-    Ok(der)
+    Ok((der, token.stages.clone()))
 }
 
 // ---- PDF -------------------------------------------------------------------
@@ -455,7 +495,7 @@ fn sign_pdf_now(state: &AppState, request: SignRequest) -> CmdResult<(String, Si
         if output == Path::new(&request.input) {
             return Err("Chọn tên tệp lưu khác tệp gốc".into());
         }
-        let der = ensure_loaded(state, &request.cert_id, request.pin.as_deref())?;
+        let (der, _stages) = ensure_loaded(state, &request.cert_id, request.pin.as_deref())?;
         let original = std::fs::read(&request.input).map_err(err)?;
         let fields = CertFields::from_der(&der);
         let appearance = stamp::appearance(
@@ -785,7 +825,7 @@ pub async fn sample_sign(
             }
             ("esign", Some(serial)) => {
                 let _identity_scope = state.signing.request_scope(&serial).map_err(err)?;
-                let der = ensure_loaded(state, &serial, pin.as_deref())?;
+                let (der, _stages) = ensure_loaded(state, &serial, pin.as_deref())?;
                 let request = serde_json::json!({
                     "CODE": "ONLINE_XML_CER_001", "BASE64_VALUE": STANDARD.encode(&data),
                     "SERIAL_NUMBER": "", "CHECK_CERT_SERIAL": "false", "CHECK_TIN": "false",
@@ -815,7 +855,7 @@ pub async fn sample_sign(
             }
             ("ctsign", Some(serial)) => {
                 let _identity_scope = state.signing.request_scope(&serial).map_err(err)?;
-                ensure_loaded(state, &serial, pin.as_deref())?;
+                let (_der, _stages) = ensure_loaded(state, &serial, pin.as_deref())?;
                 selftest::ctsign_sample_sign(&state.signing, &serial, &data)
             }
             _ => return Err(format!("Mô-đun không hợp lệ: {module}")),
@@ -937,6 +977,18 @@ pub async fn middleware_status(
     .await
 }
 
+/// "Tìm lại" for the USB-embedded middleware: scans the token again and reconnects
+/// it, instead of returning the last result.
+#[tauri::command]
+pub async fn rescan_middleware(
+    app: AppHandle,
+) -> CmdResult<Vec<digicore_signing::token::embedded::MiddlewareStatus>> {
+    blocking(app, move |_state| {
+        Ok(digicore_signing::token::embedded::rescan_middleware())
+    })
+    .await
+}
+
 /// Tokens that show only a virtual CD-ROM or disk holding a setup package (no
 /// PC/SC reader). It reads the token's volume but never extracts, runs or loads
 /// anything.
@@ -946,4 +998,9 @@ pub async fn readerless_tokens(app: AppHandle) -> CmdResult<Vec<String>> {
         Ok(digicore_signing::token::embedded::readerless_tokens())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn readerless_snapshots(app: AppHandle) -> CmdResult<Vec<digicore_signing::token::embedded::desktop::ReaderlessToken>> {
+    blocking(app, move |_state| Ok(digicore_signing::token::embedded::readerless_snapshots())).await
 }

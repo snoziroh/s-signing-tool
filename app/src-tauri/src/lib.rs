@@ -22,6 +22,7 @@ pub struct TokenCert {
     pub slot: u64,
     pub key_id: Vec<u8>,
     pub der: Vec<u8>,
+    pub stages: Option<Arc<Vec<digicore_signing::token::embedded::archive::PreparedExtraction>>>,
 }
 
 pub struct AppState {
@@ -128,7 +129,9 @@ pub fn run(initial_file: Option<String>) {
             commands::token_devices,
             commands::provider_status,
             commands::middleware_status,
+            commands::rescan_middleware,
             commands::readerless_tokens,
+            commands::readerless_snapshots,
             bridge::esign_answer,
             bridge::esign_pending,
             usb::token_status,

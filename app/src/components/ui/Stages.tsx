@@ -6,7 +6,7 @@ export type StageState = "done" | "active" | "warn" | "failed" | "unknown";
 export interface Stage {
   label: string;
   state: StageState;
-  /** Short result under the label: "2 chứng thư", "Đang thử"… */
+  /** A reason under the label, e.g. "PIN đã khóa". Omitted when there is nothing to add. */
   detail?: string;
 }
 
@@ -28,8 +28,8 @@ function Mark({ state }: { state: StageState }) {
 }
 
 /**
- * A row of separate readiness stages (USB → middleware → token → certificates → ready).
- * Each stage states its own result so one failure never reads as "disconnected".
+ * A row of separate steps. Each step shows its state in its icon and, for screen readers, in
+ * its label; a detail is shown under the label only when it adds a reason.
  */
 export function Stages({ stages, label, className }: { stages: Stage[]; label: string; className?: string }) {
   return (
@@ -43,11 +43,15 @@ export function Stages({ stages, label, className }: { stages: Stage[]; label: s
             )}
           </div>
           <div className="min-w-0 pr-1">
-            <div className="text-xs leading-4 font-medium text-foreground">{s.label}</div>
-            <div className={cn("text-xs leading-4", s.state === "failed" ? "text-danger" : s.state === "warn" ? "text-warning" : "text-muted")}>
+            <div className="text-xs leading-4 font-medium text-foreground">
               <span className="sr-only">{stateText[s.state]}: </span>
-              {s.detail ?? stateText[s.state]}
+              {s.label}
             </div>
+            {s.detail && (
+              <div className={cn("text-xs leading-4", s.state === "failed" ? "text-danger" : s.state === "warn" ? "text-warning" : "text-muted")}>
+                {s.detail}
+              </div>
+            )}
           </div>
         </li>
       ))}

@@ -293,13 +293,7 @@ pub fn assess_candidate_for(profile: &TokenProfile, candidate: &CandidateFile) -
     if !allowed {
         return ModuleDecision::NotInReferencePolicy;
     }
-    let matches = match candidate.architecture.as_str() {
-        "x64" => cfg!(target_arch = "x86_64"),
-        "x86" => cfg!(target_arch = "x86"),
-        "arm64" => cfg!(target_arch = "aarch64"),
-        _ => false,
-    };
-    if !matches {
+    if !runs_on_this_process(&candidate.architecture) {
         return ModuleDecision::ArchitectureMismatch {
             module: candidate.architecture.clone(),
             process: std::env::consts::ARCH.into(),
@@ -335,6 +329,40 @@ pub fn select_candidate<'a>(
         })
         .copied()
         .or_else(|| allowed.first().copied())
+}
+
+/// Architecture test shared by every policy: a payload is only loaded by a
+/// process of the same architecture.
+pub fn runs_on_this_process(architecture: &str) -> bool {
+    match architecture {
+        "x64" => cfg!(target_arch = "x86_64"),
+        "x86" => cfg!(target_arch = "x86"),
+        "arm64" => cfg!(target_arch = "aarch64"),
+        _ => false,
+    }
+}
+
+/// Architecture name, as `std::env::consts::ARCH` spells it, of the process that
+/// loads a payload with this architecture. Empty for an unknown architecture.
+pub(super) fn process_arch_name(architecture: &str) -> &'static str {
+    match architecture {
+        "x64" => "x86_64",
+        "x86" => "x86",
+        "arm64" => "aarch64",
+        _ => "",
+    }
+}
+
+/// Profile id of an installer that no pinned profile matches. Only the
+/// development opt-in below produces it, and the id is never persisted.
+pub const UNPINNED_PROFILE_ID: &str = "unpinned-development";
+
+/// Temporary development opt-in, `DIGICORE_UNPINNED_TOKEN_SOFTWARE=1`. It lets
+/// the resolver unpack and load the PKCS#11 payloads of a token's setup package
+/// without a pin, so code from an unknown package can run in the isolated
+/// worker. Off by default. Remove it once pinned profiles cover the tokens.
+pub fn unpinned_token_software_allowed() -> bool {
+    std::env::var("DIGICORE_UNPINNED_TOKEN_SOFTWARE").as_deref() == Ok("1")
 }
 
 /// Reads an explicit operator approval for persistent caching. This is not
@@ -555,6 +583,14 @@ mod tests {
             assess_candidate(&unsigned),
             ModuleDecision::NotInReferencePolicy
         );
+    }
+
+    #[test]
+    fn process_architecture_names_follow_the_payload() {
+        assert_eq!(process_arch_name("x64"), "x86_64");
+        assert_eq!(process_arch_name("x86"), "x86");
+        assert_eq!(process_arch_name("arm64"), "aarch64");
+        assert_eq!(process_arch_name("unknown"), "");
     }
 
     #[test]

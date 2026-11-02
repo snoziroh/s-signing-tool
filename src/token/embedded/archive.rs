@@ -6,11 +6,15 @@
 //! never runs the extracted files. A locally installed 7-Zip is accepted for
 //! development, but the resolver reports where the backend came from so a
 //! production package can require the app-local copy.
-use super::trust::{self, Authenticode};
+use super::{
+    msi,
+    trust::{self, Authenticode},
+};
 use crate::token::pe::{self, PeInfo};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -532,35 +536,49 @@ fn sha256_file(path: &Path, limit: u64) -> Result<String, ExtractError> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-fn logical_name(path: &str) -> String {
-    // 7-Zip `-aou` renames the second `name.dll` to `name_1.dll`.
-    let slash = path.rfind('/');
-    let (directory, file) = match slash {
-        Some(index) => (&path[..=index], &path[index + 1..]),
-        None => ("", path),
-    };
-    let (stem, extension) = match file.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (file, String::new()),
-    };
-    let base = match stem.rsplit_once('_') {
-        Some((base, suffix)) if !base.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) => {
-            base
-        }
-        _ => stem,
-    };
-    format!("{directory}{base}{extension}").to_ascii_lowercase()
+/// Entries grouped by their safe path in lower case, in listing order. An archive
+/// can list one path more than once.
+fn group_entries(entries: &[ArchiveEntry]) -> HashMap<String, Vec<&ArchiveEntry>> {
+    let mut groups: HashMap<String, Vec<&ArchiveEntry>> = HashMap::new();
+    for entry in entries {
+        groups
+            .entry(entry.safe_path.to_ascii_lowercase())
+            .or_default()
+            .push(entry);
+    }
+    groups
 }
 
-/// Extracts the numeric `_N` suffix 7-Zip adds to a duplicate, if any.
-fn duplicate_suffix(path: &str) -> Option<usize> {
-    let file = path.rsplit('/').next().unwrap_or(path);
-    let (stem, _) = file.rsplit_once('.')?;
-    let (base, suffix) = stem.rsplit_once('_')?;
-    if base.is_empty() || suffix.is_empty() || !suffix.chars().all(|c| c.is_ascii_digit()) {
+/// The entry that an extracted file came from. 7-Zip keeps the first copy of a
+/// name and renames each later copy with a counter before the extension
+/// (`name.dll`, then `name_1.dll`). The counter is read only when the name it was
+/// made from is an entry, so a name that ends in digits, such as a language code
+/// (`CA2_certd_1033.lng`), is never taken for a counter.
+fn entry_for_extracted<'a>(
+    relative: &str,
+    groups: &HashMap<String, Vec<&'a ArchiveEntry>>,
+) -> Option<&'a ArchiveEntry> {
+    if let Some(group) = groups.get(&relative.to_ascii_lowercase()) {
+        return group.first().copied();
+    }
+    let (directory, file) = match relative.rfind('/') {
+        Some(index) => relative.split_at(index + 1),
+        None => ("", relative),
+    };
+    let (stem, extension) = match file.rfind('.') {
+        Some(index) if index > 0 => file.split_at(index),
+        _ => (file, ""),
+    };
+    let (base, digits) = stem.rsplit_once('_')?;
+    if base.is_empty() || digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    suffix.parse().ok()
+    let counter: usize = digits.parse().ok()?;
+    if counter == 0 {
+        return None;
+    }
+    let original = format!("{directory}{base}{extension}").to_ascii_lowercase();
+    groups.get(&original)?.get(counter).copied()
 }
 
 /// Lists the archive, validates every path, and enforces entry limits.
@@ -628,6 +646,38 @@ pub struct PreparedExtraction {
 }
 
 impl PreparedExtraction {
+    /// Every regular file in the stage, with reparse points left out. The files
+    /// stay where they are until this value is dropped.
+    pub fn stage_files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        Self::collect_files(self.stage.path(), 0, &mut files);
+        files
+    }
+
+    fn collect_files(directory: &Path, depth: usize, files: &mut Vec<PathBuf>) {
+        const MAX_FILES: usize = 1024;
+        const MAX_DEPTH: usize = 6;
+        let Ok(entries) = fs::read_dir(directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if files.len() >= MAX_FILES {
+                return;
+            }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
+                continue;
+            }
+            if metadata.is_dir() && depth < MAX_DEPTH {
+                Self::collect_files(&entry.path(), depth + 1, files);
+            } else if metadata.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+
     /// Absolute staged path for a candidate hash, re-checked against the stage.
     pub fn path_for(&self, sha256: &str) -> Option<PathBuf> {
         let candidate = self
@@ -646,6 +696,22 @@ impl PreparedExtraction {
 
     pub fn root(&self) -> &Path {
         self.stage.path()
+    }
+
+    /// Gives archive members the names that the installer's `File` table records
+    /// (see `msi`), in the entries and in the candidates, so the module folder
+    /// carries those names too.
+    pub fn apply_installer_names(&mut self, names: &HashMap<String, String>) {
+        for entry in &mut self.entries {
+            if let Some(name) = msi::installer_name(&entry.archive_path, names) {
+                entry.archive_path = name;
+            }
+        }
+        for candidate in &mut self.report.candidates {
+            if let Some(name) = msi::installer_name(&candidate.archive_path, names) {
+                candidate.archive_path = name;
+            }
+        }
     }
 
     /// Consumes the extraction, reports that the stage was deleted, and drops
@@ -823,11 +889,39 @@ pub fn extract_and_inspect(
     Ok(report)
 }
 
+/// Which extracted files are candidates. A pinned profile only looks at its own
+/// module names. The development opt-in keeps every file so that nested
+/// containers (MSI, cabinet) can be opened; each PKCS#11 payload is still probed
+/// in the worker before anything is reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleScope {
+    PinnedProfiles,
+    AnyFile,
+}
+
+impl ModuleScope {
+    fn matches(self, file_name: &str) -> bool {
+        match self {
+            Self::PinnedProfiles => trust::is_module_name(file_name),
+            Self::AnyFile => true,
+        }
+    }
+}
+
 /// Extracts to a live staging directory. The caller is responsible for
 /// dropping the returned guard after probing.
 pub fn extract_prepared(
     installer: &Path,
     limits: &ArchiveLimits,
+) -> Result<PreparedExtraction, ExtractError> {
+    extract_prepared_in(installer, limits, ModuleScope::PinnedProfiles)
+}
+
+/// Like `extract_prepared`, with the candidate scope chosen by the caller.
+pub fn extract_prepared_in(
+    installer: &Path,
+    limits: &ArchiveLimits,
+    scope: ModuleScope,
 ) -> Result<PreparedExtraction, ExtractError> {
     let (extractor, entries, rejected) = list(installer, limits)?;
     let duplicate_paths: Vec<_> = {
@@ -839,7 +933,7 @@ pub fn extract_prepared(
                         .safe_path
                         .rsplit('/')
                         .next()
-                        .is_some_and(trust::is_module_name)
+                        .is_some_and(|name| scope.matches(name))
             })
             .map(|entry| entry.safe_path.clone())
             .collect();
@@ -885,25 +979,17 @@ pub fn extract_prepared(
         }
     }
 
+    let groups = group_entries(&entries);
     let mut staged = Vec::new();
     for (relative, _, _) in &files {
-        let logical = logical_name(relative);
-        let matches: Vec<usize> = entries
-            .iter()
-            .filter(|entry| logical_name(&entry.safe_path) == logical)
-            .map(|entry| entry.index)
-            .collect();
-        let suffix = duplicate_suffix(relative).unwrap_or(0);
-        if let Some(index) = matches.get(suffix).or_else(|| matches.first()) {
-            staged.push((*index, relative.clone()));
+        if let Some(entry) = entry_for_extracted(relative, &groups) {
+            staged.push((entry.index, relative.clone()));
         }
     }
 
     let candidate_files: Vec<_> = files
         .iter()
-        .filter(|(relative, _, _)| {
-            trust::is_module_name(relative.rsplit('/').next().unwrap_or(relative))
-        })
+        .filter(|(relative, _, _)| scope.matches(relative.rsplit('/').next().unwrap_or(relative)))
         .collect();
     if candidate_files.is_empty() {
         return Err(ExtractError::NoCandidates);
@@ -924,21 +1010,15 @@ pub fn extract_prepared(
         };
         let info: Result<PeInfo, _> = pe::inspect(&bytes);
         drop(bytes);
-        let logical = logical_name(relative);
-        let matches: Vec<_> = entries
-            .iter()
-            .filter(|entry| logical_name(&entry.safe_path) == logical)
-            .collect();
-        let suffix = duplicate_suffix(relative).unwrap_or(0);
-        let selected = matches.get(suffix).or_else(|| matches.first());
-        let (entry_id, archive_path, duplicate_group_size) = match selected {
-            Some(entry) => (
-                format!("{}:{}", entry.index, entry.archive_path),
-                entry.archive_path.clone(),
-                entry.duplicate_group_size,
-            ),
-            None => (format!("unmapped:{relative}"), relative.clone(), 0),
-        };
+        let (entry_id, archive_path, duplicate_group_size) =
+            match entry_for_extracted(relative, &groups) {
+                Some(entry) => (
+                    format!("{}:{}", entry.index, entry.archive_path),
+                    entry.archive_path.clone(),
+                    entry.duplicate_group_size,
+                ),
+                None => (format!("unmapped:{relative}"), relative.clone(), 0),
+            };
         let (architecture, machine, imports, pkcs11_entrypoint_hint) = match info {
             Ok(info) => (
                 info.architecture.label().to_string(),
@@ -974,18 +1054,11 @@ pub fn extract_prepared(
             }
         }
     }
+    let mapped: HashSet<usize> = staged.iter().map(|(index, _)| *index).collect();
     let duplicate_overwrite_risk = duplicate_paths.iter().find(|path| {
-        let expected = entries
-            .iter()
-            .filter(|entry| entry.safe_path.eq_ignore_ascii_case(path))
-            .count();
-        let extracted = candidates
-            .iter()
-            .filter(|candidate| {
-                logical_name(&candidate.archive_path.replace('\\', "/")) == logical_name(path)
-            })
-            .count();
-        extracted < expected
+        groups
+            .get(&path.to_ascii_lowercase())
+            .is_some_and(|group| group.iter().any(|entry| !mapped.contains(&entry.index)))
     });
     if let Some(path) = duplicate_overwrite_risk {
         // The duplicate we expected is not represented by an extracted file.
@@ -1062,19 +1135,39 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_logical_names_are_flattened_only_for_matching() {
-        assert_eq!(
-            logical_name(r"$_2_\fptca_v4.dll"),
-            logical_name(r"$_2_\fptca_v4_1.dll")
-        );
-        assert_eq!(
-            logical_name(r"$_2_\fptca_v464.dll"),
-            logical_name(r"$_2_\fptca_v464.dll")
-        );
-        assert_ne!(
-            logical_name(r"$_2_\fptca_v4.dll"),
-            logical_name(r"$_2_\fptca_v4_s.dll")
-        );
+    fn extracted_copies_map_back_to_their_entries() {
+        let entry = |index: usize, path: &str| ArchiveEntry {
+            index,
+            archive_path: path.into(),
+            safe_path: path.replace('\\', "/"),
+            packed_size: None,
+            declared_size: None,
+            duplicate_group_size: 1,
+        };
+        let entries = [
+            entry(16, r"lang\CA2_certd_1033.lng"),
+            entry(19, r"lang\CA2_certd_1033.lng"),
+            entry(24, r"$SYSDIR\CA2_csp11.dll"),
+            entry(28, r"$SYSDIR\CA2_csp11.dll"),
+            entry(30, r"$SYSDIR\CA2_csp11_s.dll"),
+        ];
+        let groups = group_entries(&entries);
+        let index =
+            |relative: &str| entry_for_extracted(relative, &groups).map(|found| found.index);
+        assert_eq!(index("lang/CA2_certd_1033.lng"), Some(16));
+        assert_eq!(index("lang/CA2_certd_1033_1.lng"), Some(19));
+        assert_eq!(index("$SYSDIR/CA2_csp11.dll"), Some(24));
+        assert_eq!(index("$SYSDIR/CA2_csp11_1.dll"), Some(28));
+        assert_eq!(index("$SYSDIR/CA2_csp11_2.dll"), None);
+        assert_eq!(index("$SYSDIR/CA2_csp11_s_1.dll"), None);
+        assert_eq!(index("$SYSDIR/CA2_csp11_s.dll"), Some(30));
+    }
+
+    #[test]
+    fn module_scope_is_pinned_unless_the_opt_in_widens_it() {
+        assert!(ModuleScope::PinnedProfiles.matches("fptca_v4.dll"));
+        assert!(!ModuleScope::PinnedProfiles.matches("Safe-ca.dll"));
+        assert!(ModuleScope::AnyFile.matches("Setup.msi"));
     }
 
     #[test]

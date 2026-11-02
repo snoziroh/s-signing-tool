@@ -1,6 +1,17 @@
-# Bản dựng và cấu hình đóng gói (M6)
+# Bản dựng và cấu hình đóng gói
 
-Hai biến thể, hai cấu hình riêng. Không biến thể nào được tạo bằng cách sửa tay cấu hình
+Biến thể sản phẩm mặc định là `usb-first`: đóng gói 7-Zip và hai worker, không đóng gói
+DLL hãng. Ứng dụng ưu tiên bộ cài được xác minh trên USB; chỉ tìm DLL trên máy khi không
+thấy bộ cài trên USB. Bộ cài không thuộc hồ sơ cố định được quét cả khi chữ ký hết hạn
+hoặc không xác minh được; DLL được nạp trong worker, không phải sandbox bảo mật. Bộ cài USB
+không đọc được sẽ báo lỗi, không âm thầm
+chuyển sang DLL trên máy. Gói cập nhật tự động tắt trong biến thể này.
+
+```powershell
+pwsh -File scripts/build-variant.ps1 -Variant usb-first
+```
+
+Hai biến thể bổ sung dùng cấu hình riêng. Không biến thể nào được tạo bằng cách sửa tay cấu hình
 của biến thể kia.
 
 | | **Compatibility** | **Native-only diagnostic** |

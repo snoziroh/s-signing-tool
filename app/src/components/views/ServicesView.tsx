@@ -1,12 +1,13 @@
 import { Alert, Button, Label, NumberField, Spinner } from "@heroui/react";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Lock, Play, Square } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, FlaskConical, Lock, Play, Square } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type ServiceName, type ServiceState, type Settings } from "../../ipc/api";
+import { api, type Check, type ServiceName, type ServiceState, type Settings } from "../../ipc/api";
 import { keys, useSaveSettings, useServiceMutation, useServices, useSettings } from "../../queries";
 import { Page } from "../Page";
 import { ServiceLogo, serviceBrands } from "../ServiceBrand";
 import { toast } from "../Toasts";
+import { Dialog } from "../ui/Dialog";
 import { Panel, SettingRow } from "../ui/Section";
 import { ErrorState, LoadingState } from "../ui/States";
 import { StatusChip, type Tone } from "../ui/StatusChip";
@@ -56,6 +57,42 @@ function PortField({ label, port, isDisabled, onCommit }: { label: string; port:
   );
 }
 
+/** The header row that every item on this page shares: logo, name, status, purpose and one action. */
+function ItemHeader({
+  id,
+  logo,
+  name,
+  status,
+  purpose,
+  detail,
+  action,
+}: {
+  id: string;
+  logo: ReactNode;
+  name: string;
+  status: { tone: Tone; text: string };
+  purpose: string;
+  detail?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4">
+      <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-white">{logo}</span>
+      <div className="min-w-0 flex-1 basis-64">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id={id} className="text-base font-semibold">
+            {name}
+          </h2>
+          <StatusChip tone={status.tone}>{status.text}</StatusChip>
+        </div>
+        <p className="text-sm text-muted">{purpose}</p>
+        {detail}
+      </div>
+      {action}
+    </div>
+  );
+}
+
 function Service({
   id,
   purpose,
@@ -88,34 +125,31 @@ function Service({
   return (
     <section aria-labelledby={`svc-${id}`}>
       <Panel>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4">
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-white">
-            <ServiceLogo service={id} className="size-7 object-contain" />
-          </span>
-          <div className="min-w-0 flex-1 basis-64">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id={`svc-${id}`} className="text-base font-semibold">
-                {name}
-              </h2>
-              <StatusChip tone={st.tone}>{st.text}</StatusChip>
-            </div>
-            <p className="text-sm text-muted">{purpose}</p>
+        <ItemHeader
+          id={`svc-${id}`}
+          logo={<ServiceLogo service={id} className="size-7 object-contain" />}
+          name={name}
+          status={st}
+          purpose={purpose}
+          detail={
             <p className="mt-0.5 font-mono text-xs text-muted">
               {state?.running && state.address ? `${protocol} · ${state.address}` : `${protocol} · 127.0.0.1:${port}`}
             </p>
-          </div>
-          {state?.running ? (
-            <Button variant="secondary" size="sm" isDisabled={busy || !state} onPress={() => onRun(false)}>
-              <Square className="size-3.5" />
-              Dừng
-            </Button>
-          ) : (
-            <Button size="sm" isDisabled={busy || !state || unavailable} onPress={() => onRun(true)}>
-              {busy ? <Spinner size="sm" color="current" /> : <Play className="size-3.5" />}
-              Khởi động
-            </Button>
-          )}
-        </div>
+          }
+          action={
+            state?.running ? (
+              <Button variant="secondary" size="sm" isDisabled={busy || !state} onPress={() => onRun(false)}>
+                <Square className="size-3.5" />
+                Dừng
+              </Button>
+            ) : (
+              <Button size="sm" isDisabled={busy || !state || unavailable} onPress={() => onRun(true)}>
+                {busy ? <Spinner size="sm" color="current" /> : <Play className="size-3.5" />}
+                Khởi động
+              </Button>
+            )
+          }
+        />
         {unavailable && state?.unavailableReason && (
           <div className="px-4 py-3 text-sm text-muted">Chưa sẵn sàng: {state.unavailableReason}</div>
         )}
@@ -166,6 +200,101 @@ function Gates({ running, apiSigning }: { running: boolean; apiSigning: boolean 
         {gate("3. Từng yêu cầu", "Luôn hỏi bạn", "info")}
       </div>
     </div>
+  );
+}
+
+/** Digicore Web has no connection in this build, so the item says so instead of showing a state. */
+function DigicoreWeb() {
+  return (
+    <section aria-labelledby="svc-digicore-web">
+      <Panel>
+        <ItemHeader
+          id="svc-digicore-web"
+          logo={<img src="/logo.svg" alt="" className="h-4 w-auto" draggable={false} />}
+          name="Digicore Web"
+          status={{ tone: "neutral", text: "Chưa kết nối" }}
+          purpose="Kết nối tới Digicore Web."
+        />
+        <div className="px-4 py-3 text-sm text-muted">Chưa có cấu hình kết nối cho Digicore Web trong phiên bản này. Không có kết nối nào được mở.</div>
+      </Panel>
+    </section>
+  );
+}
+
+const outcome: Record<Check["outcome"], { tone: Tone; text: string }> = {
+  pass: { tone: "ok", text: "Đạt" },
+  fail: { tone: "fail", text: "Lỗi" },
+  skip: { tone: "neutral", text: "Bỏ qua" },
+};
+
+function ModuleTag({ children }: { children: string }) {
+  return <span className="w-16 shrink-0 rounded-md bg-surface-secondary px-1.5 py-0.5 text-center font-mono text-2xs font-medium text-muted">{children}</span>;
+}
+
+/** The integration self-test, run from one button; its results open in a list. */
+function IntegrationTests() {
+  const [open, setOpen] = useState(false);
+  const run = useMutation({ mutationFn: () => api.runSelftest("all") });
+  const results = run.data ?? [];
+  const count = (o: Check["outcome"]) => results.filter((c) => c.outcome === o).length;
+  const start = () => {
+    setOpen(true);
+    run.mutate();
+  };
+  return (
+    <section aria-labelledby="svc-tests">
+      <Panel>
+        <ItemHeader
+          id="svc-tests"
+          logo={<FlaskConical aria-hidden="true" className="size-5 text-muted" />}
+          name="Kiểm thử tích hợp"
+          status={run.data ? { tone: count("fail") ? "fail" : "ok", text: `${count("pass")} đạt · ${count("fail")} lỗi` } : { tone: "neutral", text: "Chưa chạy" }}
+          purpose="Kiểm tra danh mục lệnh, vector chữ ký và chặn origin lạ của ESIGN và CTSIGN. Chỉ dùng để kiểm thử, không tạo tài liệu đã ký."
+          action={
+            <Button size="sm" variant="secondary" isDisabled={run.isPending} onPress={start}>
+              {run.isPending ? <Spinner size="sm" color="current" /> : <Play className="size-3.5" />}
+              {run.isPending ? "Đang chạy…" : "Chạy kiểm thử"}
+            </Button>
+          }
+        />
+      </Panel>
+      <Dialog
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        title="Kết quả kiểm thử tích hợp"
+        description={run.data ? `${results.length} mục · ${count("pass")} đạt · ${count("fail")} lỗi · ${count("skip")} bỏ qua` : undefined}
+        className="sm:max-w-[640px]"
+        footer={
+          <>
+            <Button variant="tertiary" onPress={() => setOpen(false)}>
+              Đóng
+            </Button>
+            <Button variant="secondary" isDisabled={run.isPending} onPress={() => run.mutate()}>
+              Chạy lại
+            </Button>
+          </>
+        }
+      >
+        {run.isPending && <LoadingState>Đang kiểm tra…</LoadingState>}
+        {run.isError && <ErrorState title="Không chạy được kiểm thử" detail={run.error} onRetry={() => run.mutate()} />}
+        {run.data && (
+          <ul className="divide-y divide-separator overflow-hidden rounded-lg border border-border">
+            {run.data.map((c, i) => (
+              <li key={i} className="flex items-center gap-3 px-4 py-2.5">
+                <ModuleTag>{c.module}</ModuleTag>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{c.name}</div>
+                  <div className="selectable truncate text-xs text-muted" title={c.detail}>
+                    {c.detail}
+                  </div>
+                </div>
+                <StatusChip tone={outcome[c.outcome].tone}>{outcome[c.outcome].text}</StatusChip>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
+    </section>
   );
 }
 
@@ -255,6 +384,8 @@ export function ServicesView() {
           </Service>
         </>
       )}
+      <DigicoreWeb />
+      <IntegrationTests />
     </Page>
   );
 }

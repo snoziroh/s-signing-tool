@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type Route = "sign" | "certificates" | "verify" | "history" | "services" | "settings" | "diagnostics" | "tests";
+export type Route = "sign" | "certificates" | "verify" | "history" | "services" | "settings";
 /** "system" follows the OS. */
 export type Theme = "system" | "light" | "dark";
 
@@ -26,8 +26,6 @@ interface AppState {
   templateIndex: number | null;
   output: string;
   paletteOpen: boolean;
-  /** Sidebar "Nâng cao" group expanded. */
-  advancedOpen: boolean;
   /** Sidebar collapsed to the icon rail by the user (narrow windows always use the rail). */
   sidebarCollapsed: boolean;
   setRoute: (route: Route) => void;
@@ -41,7 +39,6 @@ interface AppState {
   setTemplateIndex: (index: number | null) => void;
   setOutput: (output: string) => void;
   setPaletteOpen: (open: boolean) => void;
-  setAdvancedOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
@@ -60,10 +57,8 @@ export const useApp = create<AppState>()(
       templateIndex: null,
       output: "",
       paletteOpen: false,
-      advancedOpen: false,
       sidebarCollapsed: false,
-      // Opening an advanced page also opens its sidebar group, so the selection stays visible.
-      setRoute: (route) => set((s) => ({ route, advancedOpen: s.advancedOpen || route === "diagnostics" || route === "tests" })),
+      setRoute: (route) => set({ route }),
       setTheme: (theme) => set({ theme }),
       openFile: (file) =>
         set((s) => ({
@@ -80,7 +75,6 @@ export const useApp = create<AppState>()(
       setTemplateIndex: (templateIndex) => set({ templateIndex }),
       setOutput: (output) => set({ output }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
-      setAdvancedOpen: (advancedOpen) => set({ advancedOpen }),
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
     }),
     {
@@ -93,7 +87,6 @@ export const useApp = create<AppState>()(
         zoom: s.zoom,
         mode: s.mode,
         certId: s.certId,
-        advancedOpen: s.advancedOpen,
         sidebarCollapsed: s.sidebarCollapsed,
       }),
       // Version 2 stored Carbon theme names (white, g10, g90, g100); version 4 only adds keys.

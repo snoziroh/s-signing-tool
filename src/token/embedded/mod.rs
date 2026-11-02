@@ -5,21 +5,30 @@
 //! mounted USB CD-ROM or disk that carries a setup package. The vendor, CA and
 //! version never decide this. Detection only reads: the setup packages are
 //! listed by `setup` and never run. Extracting and loading a package stays
-//! limited to the pinned profiles in `trust`, and loading happens inside an
-//! isolated worker.
+//! runs through pinned profiles or the general setup scanner. Middleware is
+//! loaded in a worker process; a worker is not a security sandbox.
 pub mod archive;
 pub mod cache;
 pub mod desktop;
+pub mod msi;
 pub mod resolver;
 pub mod setup;
 pub mod topology;
 pub mod trust;
+pub mod unpinned;
 pub mod worker;
 
-pub use desktop::{MiddlewareStatus, readerless_tokens, status as middleware_status};
+pub use desktop::{
+    MiddlewareStatus, readerless_snapshots, readerless_tokens, rescan as rescan_middleware, status as middleware_status,
+};
 pub use resolver::{Resolution, ResolveOptions, resolve, scan_installer};
 pub use setup::{SetupInventory, SetupPackage};
 pub use topology::{TopologyReport, discover as discover_topology};
+
+/// A host DLL is a fallback only if no verified token volume contains setup software.
+pub fn should_scan_host(has_usb_setup: bool) -> bool {
+    !has_usb_setup
+}
 
 /// True for paths this module controls (extraction staging or the user cache).
 /// The legacy in-process signing path must refuse these paths.
@@ -33,6 +42,12 @@ pub fn is_embedded_path(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usb_setup_prevents_host_middleware_fallback() {
+        assert!(!should_scan_host(true));
+        assert!(should_scan_host(false));
+    }
 
     #[test]
     fn embedded_paths_are_refused_by_the_shared_context() {

@@ -36,6 +36,12 @@ pub fn open(module: &Path) -> Result<Pkcs11> {
     crate::token::context(module).map_err(|e| e.to_string().into())
 }
 
+/// Worker-only: opens a module that the isolated worker process loads. Every
+/// other caller uses `open`, which refuses embedded middleware in-process.
+pub fn open_in_worker(module: &Path) -> Result<Pkcs11> {
+    crate::token::worker_context(module).map_err(|e| e.to_string().into())
+}
+
 pub fn tokens(ctx: &Pkcs11) -> Result<Value> {
     let mut result = vec![];
     for (slot, info) in

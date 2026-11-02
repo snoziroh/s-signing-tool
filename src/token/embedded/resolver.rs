@@ -10,6 +10,7 @@ use crate::token::{
         cache::{self, Cache, CacheError},
         topology::{AssociationStatus, AttachedVolume, TopologyReport},
         trust::{self, CachePolicy, PackageAssessment},
+        unpinned,
     },
     provider::ProviderCertificate,
     remote::WorkerClient,
@@ -172,13 +173,14 @@ impl ResolveOptions {
 pub struct Resolution {
     pub report: ResolutionReport,
     pub certificates: Vec<ProviderCertificate>,
+    pub stages: Vec<PreparedExtraction>,
 }
 
 pub trait EvidenceProber {
     fn probe(&self, module: &Path, expected_sha256: &str) -> Result<WorkerEvidence, String>;
 }
 
-struct RealProber;
+pub(super) struct RealProber;
 
 impl EvidenceProber for RealProber {
     fn probe(&self, module: &Path, expected_sha256: &str) -> Result<WorkerEvidence, String> {
@@ -320,7 +322,10 @@ fn validate_evidence(
         );
     }
     if !evidence.function_list_loaded {
-        return Err("C_GetFunctionList did not load".into());
+        return Err(match &evidence.error {
+            Some(error) => format!("C_GetFunctionList did not load: {error}"),
+            None => "C_GetFunctionList did not load".into(),
+        });
     }
     if !evidence.initialized {
         return Err("C_Initialize did not succeed".into());
@@ -390,9 +395,10 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             .readers
             .iter()
             .any(|name| name.eq_ignore_ascii_case(reader))
-            || topology.volumes.iter().any(|volume| {
-                volume.readerless && volume.reader.eq_ignore_ascii_case(reader)
-            })
+            || topology
+                .volumes
+                .iter()
+                .any(|volume| volume.readerless && volume.reader.eq_ignore_ascii_case(reader))
         {
             StepState::Done
         } else {
@@ -425,6 +431,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
+                stages: Vec::new(),
         };
     };
     match &volume.status {
@@ -460,6 +467,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
         AssociationStatus::Uncertain(detail) => {
@@ -489,6 +497,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     }
@@ -498,6 +507,11 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         .iter()
         .filter(|assessment| assessment.trusted)
         .collect();
+    // Other installer formats use the general nested-package scanner. Signature
+    // status is reported but does not exclude legacy token setup packages.
+    if trusted.is_empty() {
+        return unpinned::resolve_unpinned(reader, volume, options, progression, attempts, errors);
+    }
     let installer = match trusted.as_slice() {
         [installer] => (*installer).clone(),
         [] => {
@@ -536,6 +550,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
         _ => {
@@ -564,6 +579,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     };
@@ -604,6 +620,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
                 return Resolution {
                     report,
                     certificates: Vec::new(),
+                stages: Vec::new(),
                 };
             }
         };
@@ -654,6 +671,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     };
@@ -684,6 +702,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
+                stages: Vec::new(),
         };
     };
     // Re-hash the exact file the worker is about to load.
@@ -710,6 +729,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     };
@@ -740,6 +760,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
+                stages: Vec::new(),
         };
     }
     progress(
@@ -824,6 +845,7 @@ fn resolve_with_prober<P: EvidenceProber>(
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     };
@@ -866,6 +888,7 @@ fn resolve_with_prober<P: EvidenceProber>(
         return Resolution {
             report,
             certificates: Vec::new(),
+                stages: Vec::new(),
         };
     }
     let certificates = match decode_certificates(&evidence) {
@@ -904,6 +927,7 @@ fn resolve_with_prober<P: EvidenceProber>(
             return Resolution {
                 report,
                 certificates: Vec::new(),
+                stages: Vec::new(),
             };
         }
     };
@@ -956,6 +980,7 @@ fn resolve_with_prober<P: EvidenceProber>(
         return Resolution {
             report,
             certificates: Vec::new(),
+                stages: Vec::new(),
         };
     }
     progress(
@@ -1024,7 +1049,7 @@ fn resolve_with_prober<P: EvidenceProber>(
         source_label: Some("USB Embedded".into()),
         volume: Some(volume),
         installer: Some(installer),
-        extraction: Some(prepared.into_report()),
+        extraction: Some(prepared.report.clone()),
         selected_module: Some(SelectedModule {
             source: MiddlewareSource::UsbEmbedded,
             path: module_path.display().to_string(),
@@ -1043,6 +1068,7 @@ fn resolve_with_prober<P: EvidenceProber>(
     Resolution {
         report,
         certificates,
+        stages: vec![prepared],
     }
 }
 

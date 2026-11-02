@@ -1,5 +1,5 @@
-import { useMiddlewareStatus, useProviderStatus, useTokenDevices } from "../queries";
-import { pairReaders, type DeviceEntry } from "./devices";
+import { useMiddlewareStatus, useTokenDevices } from "../queries";
+import { pairReaderless, pairReaders, type DeviceEntry } from "./devices";
 import { useScan } from "./scan";
 import { shortName, useUsb } from "./usb";
 
@@ -11,33 +11,29 @@ import { shortName, useUsb } from "./usb";
 export function useDevices({ detail = true }: { detail?: boolean } = {}) {
   const usb = useUsb();
   const devices = useTokenDevices();
-  const status = useProviderStatus(detail);
   const middleware = useMiddlewareStatus(detail);
-  const scanning = useScan((s) => s.scanning) || devices.isFetching;
+  const scanning = useScan((s) => s.scanning) || devices.isFetching || (detail && middleware.isFetching);
   const present = usb.readers.filter((r) => r.present);
   const { paired, unread } = pairReaders(devices.data ?? [], present);
-  const assessments = new Map((status.data?.readers ?? []).map((a) => [a.reader, a]));
+  const readerless = pairReaderless(paired.filter((p) => !p.reader).map((p) => p.device), middleware.data ?? []);
   const mw = new Map((middleware.data ?? []).map((m) => [m.reader, m]));
   const entries: DeviceEntry[] = [
     ...paired.map(({ device, reader }) => ({
       key: `t:${device.serial}:${device.slot}`,
-      name: reader ? shortName(reader.name) : device.model || device.label || "USB token",
+      name: reader ? shortName(reader.name) : readerless.paired.get(device)?.reader || device.model || device.label || "USB token",
       reader,
       device,
-      assessment: reader ? assessments.get(reader.name) : undefined,
-      middleware: reader ? mw.get(reader.name) : undefined,
+      middleware: reader ? mw.get(reader.name) : readerless.paired.get(device),
     })),
     ...unread.map((reader) => ({
       key: `r:${reader.name}`,
       name: shortName(reader.name),
       reader,
-      assessment: assessments.get(reader.name),
       middleware: mw.get(reader.name),
     })),
     // Tokens with no PC/SC reader: found from their virtual CD-ROM, read through the installer on it.
-    ...(middleware.data ?? [])
-      .filter((m) => m.readerless)
+    ...readerless.unmatched
       .map((m) => ({ key: `m:${m.reader}`, name: shortName(m.reader), middleware: m })),
   ];
-  return { entries, scanning, usbReady: usb.ready, status, middleware, devices };
+  return { entries, scanning, usbReady: usb.ready, middleware, devices };
 }

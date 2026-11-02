@@ -77,6 +77,18 @@ export function useMiddlewareStatus(enabled = true) {
   });
 }
 
+/**
+ * "Tìm lại" for the token middleware: scans every token again and reconnects,
+ * instead of reusing the last result. The new result replaces the cached one.
+ */
+export function useRescanMiddleware() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.rescanMiddleware,
+    onSuccess: (data: MiddlewareStatus[]) => qc.setQueryData(keys.middleware, data),
+  });
+}
+
 export function useServices() {
   return useQuery({ queryKey: keys.services, queryFn: api.services, refetchInterval: 3000 });
 }

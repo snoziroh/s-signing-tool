@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CornerDownLeft, FolderOpen, Monitor, Moon, RefreshCw, Search, Sun, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApp, type Route } from "../stores/app";
+import { api } from "../ipc/api";
 import { keys, scanCertificates } from "../queries";
 import { allNav } from "./shell/nav";
 import { normalize } from "./ui/Fields";
@@ -34,7 +35,7 @@ export function CommandPalette() {
             qc.setQueryData(keys.certs, d);
             qc.invalidateQueries({ queryKey: keys.tokens });
             qc.invalidateQueries({ queryKey: keys.providers });
-            qc.invalidateQueries({ queryKey: keys.middleware });
+            api.rescanMiddleware().then((d) => qc.setQueryData(keys.middleware, d));
           });
         },
       },

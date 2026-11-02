@@ -263,6 +263,7 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
       case "readerless_tokens":
         return ["USB Token 2000Auto (E:)"];
       case "middleware_status":
+      case "rescan_middleware":
         return [
           {
             reader: "FT ePass2003Auto 0",

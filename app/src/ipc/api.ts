@@ -337,6 +337,7 @@ export const api = {
   tokenDevices: () => invoke<TokenDevice[]>("token_devices"),
   providerStatus: () => invoke<UnifiedStatus>("provider_status"),
   middlewareStatus: () => invoke<MiddlewareStatus[]>("middleware_status"),
+  rescanMiddleware: () => invoke<MiddlewareStatus[]>("rescan_middleware"),
   readerlessTokens: () => invoke<string[]>("readerless_tokens"),
   activity: () => invoke<ActivityEntry[]>("activity_list"),
   clearActivity: () => invoke<void>("activity_clear"),

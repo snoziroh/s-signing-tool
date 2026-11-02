@@ -146,7 +146,7 @@ impl Backend for BrowserSigning {
         // Only the PIN typed in this window is used. A PIN the page sent is
         // ignored: the prompt told the user to type it here.
         let pin = answer.pin;
-        commands::ensure_loaded(&state, &cert_id, pin.as_ref().map(|p| p.as_str()))?;
+        let (_der, _stages) = commands::ensure_loaded(&state, &cert_id, pin.as_ref().map(|p| p.as_str()))?;
         drop(pin);
         state
             .signing
@@ -211,7 +211,7 @@ impl digicore_signing::ctsign::approval::Approval for BrowserSigning {
             .signing
             .request_scope(&cert_id)
             .map_err(|e| e.to_string())?;
-        commands::ensure_loaded(&state, &cert_id, answer.pin.as_ref().map(|p| p.as_str()))?;
+        let (_der, _stages) = commands::ensure_loaded(&state, &cert_id, answer.pin.as_ref().map(|p| p.as_str()))?;
         drop(answer.pin);
         sign()
     }

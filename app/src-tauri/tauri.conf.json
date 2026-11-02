@@ -40,7 +40,20 @@
     "targets": "all",
     "createUpdaterArtifacts": true,
     "category": "Productivity",
+    "publisher": "Digicore",
+    "copyright": "© 2026 Digicore. Bảo lưu mọi quyền.",
     "shortDescription": "Công cụ hỗ trợ ký số sử dụng USB Token",
+    "longDescription": "Digicore Signing Tool hỗ trợ ký số bằng chứng thư số lưu trên USB Token, quản lý chứng thư và kiểm tra trạng thái thiết bị.",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer-header.bmp",
+        "sidebarImage": "icons/installer-sidebar.bmp",
+        "languages": ["Vietnamese", "English"],
+        "displayLanguageSelector": true
+      }
+    },
     "macOS": {
       "hardenedRuntime": true,
       "entitlements": "../../packaging/macos/Entitlements.plist",

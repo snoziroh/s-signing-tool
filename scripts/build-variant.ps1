@@ -1,6 +1,7 @@
 # Build one documented packaging variant and verify what it ships.
 #
-#   compatibility  - the product build. Optionally bundles the FPT PKCS#11 module
+#   usb-first      - product build with workers and extractor, without vendor DLLs.
+#   compatibility  - bundles the FPT PKCS#11 module
 #                    from vendor/fpt-ca only when the local file matches the
 #                    recorded hash and the operator may redistribute it.
 #   native-only    - the diagnostic build. No vendor resources at all, distinct
@@ -12,8 +13,8 @@
 #   pwsh -File scripts/build-variant.ps1 -Variant compatibility
 [CmdletBinding()]
 param(
-  [ValidateSet('compatibility', 'native-only')]
-  [string]$Variant = 'compatibility',
+  [ValidateSet('usb-first', 'compatibility', 'native-only')]
+  [string]$Variant = 'usb-first',
   [switch]$SkipFrontend,
   [switch]$SkipBundle
 )
@@ -129,20 +130,32 @@ function Assert-InstallerContents([string]$Variant) {
     Write-Warning 'installer.nsi was not found; resource verification relies on the config check only.'
     return
   }
-  $matches = @(Select-String -Path $scripts.FullName -Pattern 'pkcs11|fptca|7-Zip|token-worker' -ErrorAction SilentlyContinue)
-  if ($Variant -eq 'native-only' -and $matches.Count -gt 0) {
-    throw "native-only installer references vendor middleware or workers: $($matches[0].Line)"
+  $resourceMatches = @(Select-String -Path $scripts.FullName -Pattern 'pkcs11|fptca|7-Zip|token-worker' -ErrorAction SilentlyContinue)
+  if ($Variant -eq 'native-only' -and $resourceMatches.Count -gt 0) {
+    throw "native-only installer references vendor middleware or workers: $($resourceMatches[0].Line)"
   }
-  if ($Variant -eq 'compatibility') {
-    foreach ($required in @('pkcs11', '7-Zip', 'token-worker')) {
-      if (-not ($matches | Where-Object { $_.Line -match [regex]::Escape($required) })) {
-        throw "compatibility installer does not reference the required resource '$required'."
+  if ($Variant -eq 'usb-first' -and ($resourceMatches | Where-Object { $_.Line -match 'fptca|pkcs11' })) {
+    throw 'usb-first installer must not contain a bundled vendor PKCS#11 module.'
+  }
+  if ($Variant -eq 'compatibility' -or $Variant -eq 'usb-first') {
+    $requiredResources = @('7-Zip', 'token-worker')
+    if ($Variant -eq 'compatibility') { $requiredResources += 'pkcs11' }
+    foreach ($required in $requiredResources) {
+      if (-not ($resourceMatches | Where-Object { $_.Line -match [regex]::Escape($required) })) {
+        throw "$Variant installer does not reference the required resource '$required'."
       }
     }
   }
 }
 
-if ($Variant -eq 'compatibility') {
+if ($Variant -eq 'usb-first') {
+  Assert-SevenZip
+  Prepare-TokenWorkers
+  $config = Join-Path $root 'packaging/variants/usb-first.conf.json'
+  $tauriArgs = @('--config', $config, '--bundles', 'nsis')
+  if ($SkipBundle) { $tauriArgs = @('--config', $config, '--no-bundle') }
+  Invoke-Build $tauriArgs
+} elseif ($Variant -eq 'compatibility') {
   if (-not (Test-Path -LiteralPath $vendorDll)) {
     throw "The compatibility build needs $vendorDll. Place the vendor module there only if its licence permits redistribution; otherwise ship the base build and let users install the vendor middleware themselves."
   }

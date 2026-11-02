@@ -1,16 +1,15 @@
 import { Alert, Button, cn, Spinner, Tabs } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { BadgeCheck, Check, Copy, FileKey, Lock, PenLine, Plus, RefreshCw, SearchX, Stethoscope, Usb } from "lucide-react";
+import { BadgeCheck, Check, Copy, FileKey, Lock, PenLine, Plus, RefreshCw, SearchX, Usb } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, isTauri, type Certificate } from "../../ipc/api";
-import { caBrand, caBrands, supportLabel, tokenBrand, type Brand, type Support } from "../../lib/brands";
-import { deviceStages, deviceSummary, middlewareSourceLabel, pinState, providerLabel, providers, type DeviceEntry } from "../../lib/devices";
+import { caBrand, tokenBrand } from "../../lib/brands";
+import { deviceStages, deviceSummary, tokenProgress, type DeviceEntry } from "../../lib/devices";
 import { useDevices } from "../../lib/useDevices";
-import { keys, useCertificates } from "../../queries";
+import { keys, useCertificates, useRescanMiddleware } from "../../queries";
 import { useApp } from "../../stores/app";
-import { BrandMark, logo, WindowsIcon } from "../BrandMark";
-import { SetupPackageList } from "../ui/SetupPackages";
+import { BrandMark, WindowsIcon } from "../BrandMark";
 import { certName, daysLeft, formatDate, pinNote, sourceLabel, validity } from "../CertCard";
 import { Page } from "../Page";
 import { toast } from "../Toasts";
@@ -251,150 +250,32 @@ function CertificatesTab({ onImport }: { onImport: () => void }) {
 
 /* ---------------------------------------------------------------- USB tokens */
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-0.5 flex flex-col gap-1 text-sm">{children}</dd>
-    </div>
-  );
-}
-
-function DeviceCard({ entry, scanning, onRescan }: { entry: DeviceEntry; scanning: boolean; onRescan: () => void }) {
-  const setRoute = useApp((s) => s.setRoute);
-  const { device, reader, assessment, middleware } = entry;
-  const stages = deviceStages(entry, scanning);
-  const summary = deviceSummary(stages);
-  const maker = tokenBrand(device, reader?.name);
-  const pin = device ? pinState(device) : null;
-  const ca = device ? providers(device) : [];
-  const via = middleware?.source
-    ? middlewareSourceLabel[middleware.source] ?? middleware.sourceLabel
-    : assessment?.selected
-      ? providerLabel[assessment.selected]
-      : null;
-  const ready = stages[stages.length - 1].state === "done";
+/** One plugged token, shown only as the steps it goes through before it can sign. */
+function DeviceCard({ entry, scanning }: { entry: DeviceEntry; scanning: boolean }) {
+  const steps = tokenProgress(entry, scanning);
+  const failed = steps.some((s) => s.state === "failed");
   return (
     <Panel>
       <div className="flex items-center gap-3 px-4 py-3.5">
-        <BrandMark brand={maker} fallback={Usb} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold">{entry.name}</h3>
-          <div className="truncate text-xs text-muted">
-            {[device?.label && device.label !== entry.name && device.label, device?.serial && `Số sê-ri ${device.serial}`, reader && `Đầu đọc ${reader.name}`]
-              .filter(Boolean)
-              .join(" · ") || "Chưa đọc được thông tin token"}
-          </div>
-        </div>
-        <StatusChip tone={summary.tone}>{summary.text}</StatusChip>
+        <BrandMark brand={tokenBrand(entry.device, entry.reader?.name)} fallback={Usb} size="lg" />
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{entry.name}</h3>
       </div>
       <div className="px-4 py-4">
-        <Stages label={`Trạng thái ${entry.name}`} stages={stages} />
+        <Stages label={`Tiến trình ${entry.name}`} stages={steps} />
+        {failed && <p className="mt-3 text-xs text-muted">Rút token ra, cắm lại, rồi bấm Tìm lại.</p>}
       </div>
-      <dl className="grid grid-cols-3 gap-4 px-4 py-3 max-[1100px]:grid-cols-2">
-        <Fact label="Hãng sản xuất token">
-          <span className="flex items-center gap-1.5">
-            <BrandMark brand={maker} fallback={Usb} size="xs" />
-            {[device?.manufacturer, device?.model].filter(Boolean).join(" ") || maker?.name || "—"}
-          </span>
-        </Fact>
-        <Fact label="Nhà cung cấp chứng thư">
-          {ca.length
-            ? ca.map((p) => (
-                <span key={p.label} className="flex items-center gap-1.5">
-                  <BrandMark brand={p.brand} fallback={BadgeCheck} size="xs" />
-                  {p.label}
-                </span>
-              ))
-            : "—"}
-        </Fact>
-        <Fact label="Kết nối qua">
-          <span>{via ?? "Chưa xác định"}</span>
-          {middleware?.source === "usb_embedded" && <span className="text-xs text-muted">Nạp trong tiến trình riêng, tách khỏi ứng dụng</span>}
-          {assessment?.fallbackUsed && !middleware?.source && <span className="text-xs text-muted">Chưa đọc trực tiếp được nên dùng phần mềm của hãng</span>}
-        </Fact>
-      </dl>
-      {pin && (
-        <div className="px-4 py-3">
-          <Alert status={pin.tone === "fail" ? "danger" : "warning"}>
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>{pin.text}</Alert.Title>
-              <Alert.Description>{pin.help}</Alert.Description>
-            </Alert.Content>
-          </Alert>
-        </div>
-      )}
-      {device && device.certificates.length > 0 && (
-        <ul aria-label={`Chứng thư trên ${entry.name}`} className="divide-y divide-separator">
-          {device.certificates.map((c) => {
-            const st = validity(c);
-            return (
-              <li key={c.id} className="flex items-center gap-3 px-4 py-2.5">
-                <BrandMark brand={caBrand(c)} fallback={BadgeCheck} size="sm" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{certName(c)}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {[c.issuerName, `đến ${formatDate(c.validTo)}`, c.source === "store" && "Có trong kho Windows"].filter(Boolean).join(" · ")}
-                  </span>
-                </span>
-                <StatusChip tone={st.tone}>{st.text}</StatusChip>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {!device && middleware?.readerless && middleware.certificates.length > 0 && (
-        <ul aria-label={`Chứng thư trên ${entry.name}`} className="divide-y divide-separator">
-          {middleware.certificates.map((c) => (
-            <li key={c.fingerprintSha256} className="flex items-center gap-3 px-4 py-2.5">
-              <BadgeCheck className="size-5 shrink-0 text-muted" aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{c.subject.match(/CN=([^,]+)/)?.[1] ?? c.subject}</span>
-                <span className="block truncate text-xs text-muted">Số sê-ri {c.serial}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {middleware?.setup && middleware.setup.packages.length > 0 && (
-        <div className="border-t border-separator">
-          <h4 className="px-4 pt-3 text-xs font-medium text-muted">Gói cài đặt trên ổ {middleware.setup.drive.replace(/\\$/, "")}</h4>
-          <SetupPackageList setup={middleware.setup} />
-        </div>
-      )}
-      {middleware?.readerless && middleware.connected && (
-        <p className="bg-surface-secondary px-4 py-3 text-xs text-muted">
-          Token này không có đầu đọc thẻ: DigiCore đọc chứng thư bằng bộ cài trên ổ CD của chính token, không cần cài đặt vào máy. Ký bằng token này chưa được bật.
-        </p>
-      )}
-      {!ready && !scanning && !(middleware?.readerless && middleware.connected) && (
-        <div className="flex flex-wrap items-center gap-3 bg-surface-secondary px-4 py-3 text-sm">
-          <span className="min-w-0 flex-1 basis-80 text-muted">
-            {device
-              ? "Token đã đọc được nhưng chưa có chứng thư dùng được để ký."
-              : middleware?.readerless && middleware.setup?.packages.length
-                ? "Token có gói cài đặt trên ổ CD, nhưng DigiCore chưa có bộ kết nối đã xác minh cho gói này nên chưa đọc được chứng thư. Gói cài đặt không được chạy tự động."
-                : "Token đã cắm nhưng chưa đọc được chứng thư. Điều này chưa có nghĩa máy thiếu phần mềm của hãng: thử rút ra cắm lại, rồi bấm Tìm lại."}
-          </span>
-          <Button size="sm" variant="secondary" onPress={onRescan}>
-            <RefreshCw className="size-4" />
-            Tìm lại
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => setRoute("diagnostics")}>
-            <Stethoscope className="size-4" />
-            Chẩn đoán chi tiết
-          </Button>
-        </div>
-      )}
     </Panel>
   );
 }
 
-function DevicesTab({ onRescan }: { onRescan: () => void }) {
-  const { entries, scanning, usbReady } = useDevices();
-  const setRoute = useApp((s) => s.setRoute);
+function DevicesTab() {
+  const { entries, scanning, usbReady, middleware } = useDevices();
   if (!usbReady) return <LoadingState>Đang kiểm tra USB token…</LoadingState>;
+  if (middleware.isError && !middleware.data) return (
+    <Panel>
+      <div className="p-4 text-sm text-danger">Không kiểm tra được bộ kết nối USB: {String(middleware.error)}. Hãy bấm Tìm lại.</div>
+    </Panel>
+  );
   if (!entries.length)
     return (
       <Panel>
@@ -406,93 +287,8 @@ function DevicesTab({ onRescan }: { onRescan: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       {entries.map((e) => (
-        <DeviceCard key={e.key} entry={e} scanning={scanning} onRescan={onRescan} />
+        <DeviceCard key={e.key} entry={e} scanning={scanning} />
       ))}
-      <p className="text-xs text-muted">
-        Cần thông tin kỹ thuật (PKCS#11, PC/SC, middleware, SHA-256)?{" "}
-        <button type="button" className="font-medium text-accent-text hover:underline focus-visible:underline" onClick={() => setRoute("diagnostics")}>
-          Mở Chẩn đoán thiết bị
-        </button>
-      </p>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- CA catalogue */
-
-const supportOrder: Support[] = ["verified", "driver", "none"];
-const supportTone = { verified: "ok", driver: "neutral", none: "neutral" } as const;
-const supportHint: Record<Support, string> = {
-  verified: "Đã đọc chứng thư trên USB token thật trên Windows. Ký bằng PIN trên token thật vẫn đang được kiểm chứng.",
-  driver: "Đã có bộ kết nối của CA nhưng chưa thử trên USB token thật.",
-  none: "Chưa có bộ kết nối USB của CA này. Chưa thử, không có nghĩa là không dùng được.",
-};
-const supportOf = (b: Brand) => b.support ?? "none";
-
-function CaCard({ brand, inUse }: { brand: Brand; inUse: boolean }) {
-  const s = supportOf(brand);
-  const src = logo(brand.key);
-  return (
-    <li title={supportHint[s]} className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface">
-      {/* Logos are published on white, so the frame stays white in dark mode too. */}
-      <div className="grid h-16 place-items-center bg-white px-5">
-        {src ? <img src={src} alt="" draggable={false} className="max-h-10 max-w-full object-contain" /> : <BrandMark brand={brand} fallback={BadgeCheck} size="lg" />}
-      </div>
-      <div className="flex flex-col gap-1 border-t border-separator px-3 py-2.5">
-        <span className="truncate text-sm font-medium">{brand.name}</span>
-        <span className="flex flex-wrap items-center gap-1.5">
-          <StatusChip tone={supportTone[s]} icon={s === "verified" ? <Check className="size-3" /> : undefined}>
-            {supportLabel[s]}
-          </StatusChip>
-          {inUse && <StatusChip tone="info">Có trên máy này</StatusChip>}
-        </span>
-      </div>
-    </li>
-  );
-}
-
-function CaTab({ inUse }: { inUse: Set<string> }) {
-  const [filter, setFilter] = useState<Support | "all" | "local">("all");
-  const [query, setQuery] = useState("");
-  const count = (s: Support) => caBrands.filter((b) => supportOf(b) === s).length;
-  const q = normalize(query.trim());
-  const list = supportOrder
-    .flatMap((s) => caBrands.filter((b) => supportOf(b) === s))
-    .filter((b) => (filter === "all" ? true : filter === "local" ? inUse.has(b.key) : supportOf(b) === filter))
-    .filter((b) => !q || normalize(`${b.name} ${b.key}`).includes(q));
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted">{caBrands.length} nhà cung cấp chữ ký số công cộng được NEAC cấp phép và mức DigiCore đã kiểm chứng với USB token của từng nhà cung cấp.</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchInput label="Tìm nhà cung cấp" value={query} onChange={setQuery} placeholder="Tìm nhà cung cấp…" className="min-w-48 flex-1" />
-        <Segmented
-          label="Lọc theo mức kiểm chứng"
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: "all", label: `Tất cả ${caBrands.length}` },
-            { id: "local", label: `Có trên máy ${inUse.size}` },
-            ...supportOrder.map((s) => ({ id: s, label: `${supportLabel[s]} ${count(s)}` })),
-          ]}
-        />
-      </div>
-      {list.length ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
-          {list.map((b) => (
-            <CaCard key={b.key} brand={b} inUse={inUse.has(b.key)} />
-          ))}
-        </ul>
-      ) : (
-        <EmptyState icon={SearchX} title="Không có nhà cung cấp khớp" />
-      )}
-      <dl className="grid grid-cols-3 gap-4 rounded-xl bg-surface-secondary p-4 text-xs max-[1100px]:grid-cols-1">
-        {supportOrder.map((s) => (
-          <div key={s}>
-            <dt className="font-semibold text-foreground">{supportLabel[s]}</dt>
-            <dd className="mt-0.5 text-muted">{supportHint[s]}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }
@@ -501,9 +297,10 @@ function CaTab({ inUse }: { inUse: Set<string> }) {
 
 export function CertificatesView() {
   const certs = useCertificates();
+  const middleware = useRescanMiddleware();
   const { entries, scanning } = useDevices();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"certs" | "devices" | "ca">("certs");
+  const [tab, setTab] = useState<"certs" | "devices">("certs");
   const [importing, setImporting] = useState(false);
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
@@ -515,7 +312,7 @@ export function CertificatesView() {
   const rescan = () => {
     certs.rescan.mutate();
     qc.invalidateQueries({ queryKey: keys.providers });
-    qc.invalidateQueries({ queryKey: keys.middleware });
+    middleware.mutate();
   };
 
   const openImport = () => {
@@ -544,7 +341,6 @@ export function CertificatesView() {
     if (typeof p === "string") setPath(p);
   };
 
-  const inUse = new Set([...list, ...entries.flatMap((e) => e.device?.certificates ?? [])].map((c) => caBrand(c)?.key ?? "").filter(Boolean));
   const subtitle = [
     certs.isLoading ? "Đang đọc chứng thư…" : `${list.length} chứng thư`,
     entries.length ? `${entries.length} USB token đã cắm${notReady && !scanning ? ` · ${notReady} chưa sẵn sàng` : ""}` : "Chưa cắm USB token",
@@ -560,9 +356,9 @@ export function CertificatesView() {
       width="wide"
       actions={
         <>
-          <Button variant="secondary" size="sm" isDisabled={certs.rescan.isPending} onPress={rescan}>
-            {certs.rescan.isPending ? <Spinner size="sm" color="current" /> : <RefreshCw className="size-4" />}
-            {certs.rescan.isPending ? "Đang tìm…" : "Tìm lại"}
+          <Button variant="secondary" size="sm" isDisabled={certs.rescan.isPending || middleware.isPending} onPress={rescan}>
+            {certs.rescan.isPending || middleware.isPending ? <Spinner size="sm" color="current" /> : <RefreshCw className="size-4" />}
+            {certs.rescan.isPending || middleware.isPending ? "Đang tìm…" : "Tìm lại"}
           </Button>
           <Button size="sm" onPress={openImport}>
             <Plus className="size-4" />
@@ -584,20 +380,13 @@ export function CertificatesView() {
               <span className={cn("ml-1.5 text-xs tabular-nums", notReady && !scanning ? "text-warning" : "text-muted")}>{entries.length}</span>
               <Tabs.Indicator />
             </Tabs.Tab>
-            <Tabs.Tab id="ca">
-              Nhà cung cấp CA
-              <Tabs.Indicator />
-            </Tabs.Tab>
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel id="certs" className="pt-5">
           <CertificatesTab onImport={openImport} />
         </Tabs.Panel>
         <Tabs.Panel id="devices" className="pt-5">
-          <DevicesTab onRescan={rescan} />
-        </Tabs.Panel>
-        <Tabs.Panel id="ca" className="pt-5">
-          <CaTab inUse={inUse} />
+          <DevicesTab />
         </Tabs.Panel>
       </Tabs>
 

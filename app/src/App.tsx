@@ -7,12 +7,10 @@ import { TitleBar } from "./components/shell/TitleBar";
 import { useRail } from "./components/shell/useRail";
 import { Toasts, toast } from "./components/Toasts";
 import { CertificatesView } from "./components/views/CertificatesView";
-import { DiagnosticsView } from "./components/views/DiagnosticsView";
 import { HistoryView } from "./components/views/HistoryView";
 import { ServicesView } from "./components/views/ServicesView";
 import { SettingsView } from "./components/views/SettingsView";
 import { SignView } from "./components/views/SignView";
-import { TestsView } from "./components/views/TestsView";
 import { VerifyView } from "./components/views/VerifyView";
 import { api, isTauri } from "./ipc/api";
 import { useUsbWatcher } from "./lib/usb";
@@ -63,8 +61,6 @@ const views = {
   history: HistoryView,
   services: ServicesView,
   settings: SettingsView,
-  diagnostics: DiagnosticsView,
-  tests: TestsView,
 };
 
 export default function App() {

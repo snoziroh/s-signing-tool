@@ -71,6 +71,12 @@ impl MiddlewareStatus {
     }
 }
 
+/// Only a resolved scan is worth reusing. Failures are scanned again on the next
+/// request, so a fix or a changed setting takes effect without a restart.
+fn is_cacheable(status: ResolutionStatus) -> bool {
+    status == ResolutionStatus::Resolved
+}
+
 fn status_label(status: ResolutionStatus) -> &'static str {
     match status {
         ResolutionStatus::Resolved => "resolved",
@@ -85,6 +91,7 @@ fn status_label(status: ResolutionStatus) -> &'static str {
 struct Cached {
     at: Instant,
     container: String,
+    setup_stamp: String,
     report: ResolutionReport,
 }
 
@@ -107,6 +114,24 @@ fn setups_by_reader(topology: &TopologyReport) -> HashMap<String, SetupInventory
         .filter(|volume| volume.status == AssociationStatus::Verified)
         .map(|volume| (volume.reader.clone(), setup::inventory(&volume.drive)))
         .collect()
+}
+
+fn setup_stamp(inventory: &SetupInventory) -> Option<String> {
+    if inventory.skipped.is_some() || inventory.truncated || inventory.packages.is_empty() {
+        return None;
+    }
+    let mut items: Vec<String> = inventory.packages.iter().map(|p| {
+        p.sha256.as_ref().map(|hash| format!("{}:{}:{}", p.name, p.size, hash))
+    }).collect::<Option<Vec<_>>>()?;
+    items.sort();
+    Some(items.join("|"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderlessToken {
+    pub name: String,
+    pub fingerprint: String,
 }
 
 /// A token with no PC/SC reader is reported only when its virtual drive carries
@@ -137,6 +162,16 @@ pub fn readerless_tokens() -> Vec<String> {
     readerless_names(&topology, &setups)
 }
 
+pub fn readerless_snapshots() -> Vec<ReaderlessToken> {
+    let topology = super::discover_topology();
+    let setups = setups_by_reader(&topology);
+    readerless_names(&topology, &setups).into_iter().filter_map(|name| {
+        let volume = topology.volumes.iter().find(|v| v.reader == name)?;
+        let stamp = setup_stamp(setups.get(&name)?).unwrap_or_else(|| "unavailable".into());
+        Some(ReaderlessToken { name, fingerprint: format!("{}|{}", volume.container_id, stamp) })
+    }).collect()
+}
+
 /// Runs the complete path for every PC/SC reader, with the documented fallback
 /// order. This function performs no authentication and no signing.
 pub fn status() -> Vec<MiddlewareStatus> {
@@ -159,6 +194,7 @@ pub fn status() -> Vec<MiddlewareStatus> {
             .find(|volume| volume.reader.eq_ignore_ascii_case(reader))
             .map(|volume| volume.container_id.clone())
             .unwrap_or_default();
+        let stamp = setups.get(reader).and_then(setup_stamp);
         let cached = cache().lock().ok().and_then(|entries| {
             entries.get(reader).and_then(|entry| {
                 (entry.at.elapsed()
@@ -167,8 +203,10 @@ pub fn status() -> Vec<MiddlewareStatus> {
                     } else {
                         CACHE_TTL
                     }
-                    && entry.container == container)
-                    .then(|| entry.report.clone())
+                    && entry.container == container
+                    && stamp.as_deref() == Some(entry.setup_stamp.as_str())
+                    && is_cacheable(entry.report.status))
+                .then(|| entry.report.clone())
             })
         });
         let embedded_disabled =
@@ -179,7 +217,7 @@ pub fn status() -> Vec<MiddlewareStatus> {
             let mut report = resolver::resolve(
                 reader,
                 &topology,
-                &resolver::ResolveOptions::reference_device(),
+                &resolver::ResolveOptions::default(),
             )
             .report;
             // Operator/testing hook: force the documented fallback walk without
@@ -204,21 +242,27 @@ pub fn status() -> Vec<MiddlewareStatus> {
                     .errors
                     .push("USB embedded path disabled by DIGICORE_DISABLE_USB_EMBEDDED".into());
             } else if let Ok(mut entries) = cache().lock() {
-                entries.insert(
-                    reader.clone(),
-                    Cached {
-                        at: Instant::now(),
-                        container,
-                        report: report.clone(),
-                    },
-                );
+                if is_cacheable(report.status) && stamp.is_some() {
+                    entries.insert(
+                        reader.clone(),
+                        Cached {
+                            at: Instant::now(),
+                            container,
+                            setup_stamp: stamp.unwrap_or_default(),
+                            report: report.clone(),
+                        },
+                    );
+                } else {
+                    // A failed scan must not hide a later success: the next call scans again.
+                    entries.remove(reader);
+                }
             }
             report
         };
         let resolved = report.status == ResolutionStatus::Resolved;
         let mut status = MiddlewareStatus::from_report(report);
         status.setup = setups.get(reader).cloned();
-        if !resolved {
+        if !resolved && (embedded_disabled || super::should_scan_host(setups.values().any(SetupInventory::is_token_volume))) {
             append_fallback(reader, &mut status);
         }
         results.push(status);
@@ -228,6 +272,16 @@ pub fn status() -> Vec<MiddlewareStatus> {
         entries.retain(|reader, _| live_readers.contains(reader));
     }
     results
+}
+
+/// "Tìm lại": forgets the cached results and scans every token again, so the
+/// installer is unpacked and each worker reconnects. Failures are never cached,
+/// so a repeated request always runs the scan.
+pub fn rescan() -> Vec<MiddlewareStatus> {
+    if let Ok(mut entries) = cache().lock() {
+        entries.clear();
+    }
+    status()
 }
 
 /// Pure order check used before touching any provider. Embedded wins whenever
@@ -443,6 +497,17 @@ mod tests {
     }
 
     #[test]
+    fn setup_stamp_changes_when_a_different_token_reuses_the_drive() {
+        let mut first = inventory_with(vec![PackageKind::Installer]);
+        first.packages[0].sha256 = Some("first".into());
+        let mut second = first.clone();
+        second.packages[0].sha256 = Some("second".into());
+        assert_ne!(setup_stamp(&first), setup_stamp(&second));
+        second.packages[0].sha256 = None;
+        assert_eq!(setup_stamp(&second), None);
+    }
+
+    #[test]
     fn a_virtual_drive_is_a_token_only_with_a_setup_package() {
         let topology = TopologyReport {
             volumes: vec![
@@ -467,6 +532,13 @@ mod tests {
             readerless_names(&topology, &setups),
             vec!["USB Token 2000AUTO (E:)".to_string()]
         );
+    }
+
+    #[test]
+    fn only_a_resolved_scan_is_reused() {
+        assert!(is_cacheable(ResolutionStatus::Resolved));
+        assert!(!is_cacheable(ResolutionStatus::Failed));
+        assert!(!is_cacheable(ResolutionStatus::UncertainAssociation));
     }
 
     #[test]
