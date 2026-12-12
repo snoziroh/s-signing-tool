@@ -51,6 +51,22 @@ mod tests {
     }
 
     #[test]
+    fn embedded_paths_are_recognised_by_their_windows_folders() {
+        for path in [
+            r"C:\Users\a\AppData\Local\Temp\digicore-mw-1-2\fptca_v4.dll",
+            r"C:\Users\a\AppData\Local\Temp\Digicore-Token-Worker-7\x.dll",
+            r"C:\ProgramData\Digicore\Middleware-Cache\fpt\x.dll",
+        ] {
+            assert!(is_embedded_path(std::path::Path::new(path)), "{path}");
+        }
+        assert!(!is_embedded_path(std::path::Path::new(
+            r"C:\Windows\System32\eps2003csp11.dll"
+        )));
+    }
+
+    // The embedded middleware is unpacked under Windows temp folders only.
+    #[cfg(windows)]
+    #[test]
     fn embedded_paths_are_refused_by_the_shared_context() {
         let directory = std::env::temp_dir().join(format!(
             "digicore-mw-guard-{}-{}",

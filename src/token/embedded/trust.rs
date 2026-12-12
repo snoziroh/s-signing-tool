@@ -573,10 +573,13 @@ mod tests {
         ));
         let mut invalid_signature = candidate.clone();
         invalid_signature.signature.status = SignatureStatus::Invalid(-1);
-        assert_eq!(
-            assess_candidate(&invalid_signature),
+        // Authenticode is checked on Windows only, where the module is loaded.
+        let expected = if cfg!(windows) {
             ModuleDecision::SignatureInvalid
-        );
+        } else {
+            ModuleDecision::Allowed
+        };
+        assert_eq!(assess_candidate(&invalid_signature), expected);
         let mut unsigned = candidate;
         unsigned.sha256 = "00".repeat(32);
         assert_eq!(

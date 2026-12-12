@@ -76,8 +76,22 @@ impl NativePcscProvider {
         if id.provider != ProviderKind::NativePcsc {
             return Err(ProviderError::DeviceNotFound);
         }
-        self.discover()?
-            .into_iter()
+        let devices = match native::discover_devices() {
+            Ok(devices) => devices,
+            // With no PC/SC service there is no reader, so the device is gone.
+            Err(error) if native::service_unavailable(&error) => {
+                return Err(ProviderError::DeviceRemoved);
+            }
+            Err(error) => {
+                return Err(ProviderError::Backend {
+                    message: format!("PC/SC: {error}"),
+                });
+            }
+        };
+        devices
+            .iter()
+            .filter(|device| device.card_present)
+            .map(Self::descriptor)
             .find(|device| device.id.key == id.key)
             .ok_or(ProviderError::DeviceRemoved)
     }
