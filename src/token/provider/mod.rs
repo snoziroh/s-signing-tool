@@ -337,7 +337,6 @@ impl Capabilities {
             removal_detection: true,
         }
     }
-
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

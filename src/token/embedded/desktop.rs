@@ -120,9 +120,15 @@ fn setup_stamp(inventory: &SetupInventory) -> Option<String> {
     if inventory.skipped.is_some() || inventory.truncated || inventory.packages.is_empty() {
         return None;
     }
-    let mut items: Vec<String> = inventory.packages.iter().map(|p| {
-        p.sha256.as_ref().map(|hash| format!("{}:{}:{}", p.name, p.size, hash))
-    }).collect::<Option<Vec<_>>>()?;
+    let mut items: Vec<String> = inventory
+        .packages
+        .iter()
+        .map(|p| {
+            p.sha256
+                .as_ref()
+                .map(|hash| format!("{}:{}:{}", p.name, p.size, hash))
+        })
+        .collect::<Option<Vec<_>>>()?;
     items.sort();
     Some(items.join("|"))
 }
@@ -165,11 +171,17 @@ pub fn readerless_tokens() -> Vec<String> {
 pub fn readerless_snapshots() -> Vec<ReaderlessToken> {
     let topology = super::discover_topology();
     let setups = setups_by_reader(&topology);
-    readerless_names(&topology, &setups).into_iter().filter_map(|name| {
-        let volume = topology.volumes.iter().find(|v| v.reader == name)?;
-        let stamp = setup_stamp(setups.get(&name)?).unwrap_or_else(|| "unavailable".into());
-        Some(ReaderlessToken { name, fingerprint: format!("{}|{}", volume.container_id, stamp) })
-    }).collect()
+    readerless_names(&topology, &setups)
+        .into_iter()
+        .filter_map(|name| {
+            let volume = topology.volumes.iter().find(|v| v.reader == name)?;
+            let stamp = setup_stamp(setups.get(&name)?).unwrap_or_else(|| "unavailable".into());
+            Some(ReaderlessToken {
+                name,
+                fingerprint: format!("{}|{}", volume.container_id, stamp),
+            })
+        })
+        .collect()
 }
 
 /// Runs the complete path for every PC/SC reader, with the documented fallback
@@ -214,12 +226,8 @@ pub fn status() -> Vec<MiddlewareStatus> {
         let report = if let Some(report) = cached.filter(|_| !embedded_disabled) {
             report
         } else {
-            let mut report = resolver::resolve(
-                reader,
-                &topology,
-                &resolver::ResolveOptions::default(),
-            )
-            .report;
+            let mut report =
+                resolver::resolve(reader, &topology, &resolver::ResolveOptions::default()).report;
             // Operator/testing hook: force the documented fallback walk without
             // changing the production default (embedded first).
             if embedded_disabled {
@@ -262,7 +270,10 @@ pub fn status() -> Vec<MiddlewareStatus> {
         let resolved = report.status == ResolutionStatus::Resolved;
         let mut status = MiddlewareStatus::from_report(report);
         status.setup = setups.get(reader).cloned();
-        if !resolved && (embedded_disabled || super::should_scan_host(setups.values().any(SetupInventory::is_token_volume))) {
+        if !resolved
+            && (embedded_disabled
+                || super::should_scan_host(setups.values().any(SetupInventory::is_token_volume)))
+        {
             append_fallback(reader, &mut status);
         }
         results.push(status);

@@ -394,7 +394,11 @@ fn find_payload<P: EvidenceProber>(
         let before = match trust::sha256_file(&package, options.archive_limits.max_archive_bytes) {
             Ok((_, hash)) => hash,
             Err(error) => {
-                attempts.push(Attempt { source: MiddlewareSource::UsbEmbedded, ok: false, detail: format!("{}: {error}", package.display()) });
+                attempts.push(Attempt {
+                    source: MiddlewareSource::UsbEmbedded,
+                    ok: false,
+                    detail: format!("{}: {error}", package.display()),
+                });
                 continue;
             }
         };
@@ -409,8 +413,13 @@ fn find_payload<P: EvidenceProber>(
                 continue;
             }
         };
-        if !matches!(trust::sha256_file(&package, options.archive_limits.max_archive_bytes), Ok((_, hash)) if hash == before) {
-            attempts.push(Attempt { source: MiddlewareSource::UsbEmbedded, ok: false, detail: format!("{}: bộ cài đã thay đổi trong khi đọc", package.display()) });
+        if !matches!(trust::sha256_file(&package, options.archive_limits.max_archive_bytes), Ok((_, hash)) if hash == before)
+        {
+            attempts.push(Attempt {
+                source: MiddlewareSource::UsbEmbedded,
+                ok: false,
+                detail: format!("{}: bộ cài đã thay đổi trong khi đọc", package.display()),
+            });
             continue;
         }
         let available = package_files(&search);
@@ -521,7 +530,12 @@ pub fn resolve_unpinned(
             "no unpacked payload reported certificates"
         };
         errors.push(detail.into());
-        errors.extend(attempts.iter().filter(|attempt| !attempt.ok).map(|attempt| attempt.detail.clone()));
+        errors.extend(
+            attempts
+                .iter()
+                .filter(|attempt| !attempt.ok)
+                .map(|attempt| attempt.detail.clone()),
+        );
         progress(
             &mut progression,
             ProgressionStep::CertificatesDiscovered,

@@ -19,7 +19,8 @@ pub mod unpinned;
 pub mod worker;
 
 pub use desktop::{
-    MiddlewareStatus, readerless_snapshots, readerless_tokens, rescan as rescan_middleware, status as middleware_status,
+    MiddlewareStatus, readerless_snapshots, readerless_tokens, rescan as rescan_middleware,
+    status as middleware_status,
 };
 pub use resolver::{Resolution, ResolveOptions, resolve, scan_installer};
 pub use setup::{SetupInventory, SetupPackage};

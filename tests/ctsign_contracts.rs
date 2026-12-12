@@ -490,7 +490,10 @@ async fn a_page_pin_signs_only_for_a_trusted_origin_and_never_shows_a_dialog() {
     assert_eq!(refused["status"], 403);
     assert!(refused["data"].is_null());
     assert_eq!(send(None, "1234").await["status"], 403);
-    assert!(trust.0.lock().unwrap().is_empty(), "an untrusted origin's PIN is never used");
+    assert!(
+        trust.0.lock().unwrap().is_empty(),
+        "an untrusted origin's PIN is never used"
+    );
 
     let signed = send(Some("https://web.example"), "1234").await;
     assert_eq!(signed["status"], 200);
@@ -500,7 +503,6 @@ async fn a_page_pin_signs_only_for_a_trusted_origin_and_never_shows_a_dialog() {
     assert_eq!(wrong["message"], "Sai PIN");
     assert_eq!(*trust.0.lock().unwrap(), vec!["1234", "0000"]);
 }
-
 
 /// The desktop app lists the certificates on plugged tokens before any signing loaded
 /// them into the state, so a web page can see the token and link it.

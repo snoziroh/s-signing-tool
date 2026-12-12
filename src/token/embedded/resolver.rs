@@ -431,7 +431,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
-                stages: Vec::new(),
+            stages: Vec::new(),
         };
     };
     match &volume.status {
@@ -620,7 +620,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
                 return Resolution {
                     report,
                     certificates: Vec::new(),
-                stages: Vec::new(),
+                    stages: Vec::new(),
                 };
             }
         };
@@ -702,7 +702,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
-                stages: Vec::new(),
+            stages: Vec::new(),
         };
     };
     // Re-hash the exact file the worker is about to load.
@@ -760,7 +760,7 @@ pub fn resolve(reader: &str, topology: &TopologyReport, options: &ResolveOptions
         return Resolution {
             report,
             certificates: Vec::new(),
-                stages: Vec::new(),
+            stages: Vec::new(),
         };
     }
     progress(
@@ -888,7 +888,7 @@ fn resolve_with_prober<P: EvidenceProber>(
         return Resolution {
             report,
             certificates: Vec::new(),
-                stages: Vec::new(),
+            stages: Vec::new(),
         };
     }
     let certificates = match decode_certificates(&evidence) {
@@ -980,7 +980,7 @@ fn resolve_with_prober<P: EvidenceProber>(
         return Resolution {
             report,
             certificates: Vec::new(),
-                stages: Vec::new(),
+            stages: Vec::new(),
         };
     }
     progress(

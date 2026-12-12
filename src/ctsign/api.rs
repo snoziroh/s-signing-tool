@@ -135,7 +135,11 @@ const MAX_BODY: usize = 1024 * 1024;
 /// serial and the API status. Hashes, PDF data and images are not kept.
 async fn record_call(request: Request, next: middleware::Next) -> HttpResponse {
     if request.method() == Method::OPTIONS
-        || request.uri().path().trim_matches('/').eq_ignore_ascii_case("api/digicore/ping")
+        || request
+            .uri()
+            .path()
+            .trim_matches('/')
+            .eq_ignore_ascii_case("api/digicore/ping")
     {
         // The web page polls ping to detect the tool; keep it out of the history.
         return next.run(request).await;
@@ -287,10 +291,7 @@ async fn dispatch(
                     .into_response();
                 }
             };
-            let pin = request
-                .pin
-                .take()
-                .filter(|pin| !pin.expose().is_empty());
+            let pin = request.pin.take().filter(|pin| !pin.expose().is_empty());
             // The body holds the PIN, so bind the request to its digests instead.
             let digests = request
                 .hash
@@ -301,14 +302,18 @@ async fn dispatch(
             let consent = approval_request(
                 Operation::SignHash,
                 &headers,
-                if pin.is_some() { digests.as_bytes() } else { &body },
+                if pin.is_some() {
+                    digests.as_bytes()
+                } else {
+                    &body
+                },
                 &request.serinumber,
                 request.hash.len(),
             );
             match tokio::task::spawn_blocking(move || match pin {
-                Some(pin) => approved_with_pin(&state, &consent, pin.expose(), || {
-                    state.sign_hash(request)
-                }),
+                Some(pin) => {
+                    approved_with_pin(&state, &consent, pin.expose(), || state.sign_hash(request))
+                }
                 None => approved(&state, &consent, || state.sign_hash(request)),
             })
             .await

@@ -231,11 +231,13 @@ impl SigningState {
             }
         }
         for info in on_tokens {
-            let known = certificate::normalize_serial(&info.serinumber).ok().is_some_and(|s| {
-                listed
-                    .iter()
-                    .any(|l| certificate::normalize_serial(&l.serinumber).ok().as_ref() == Some(&s))
-            });
+            let known = certificate::normalize_serial(&info.serinumber)
+                .ok()
+                .is_some_and(|s| {
+                    listed.iter().any(|l| {
+                        certificate::normalize_serial(&l.serinumber).ok().as_ref() == Some(&s)
+                    })
+                });
             if !known {
                 listed.push(info);
             }
