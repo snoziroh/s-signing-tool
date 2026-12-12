@@ -1,19 +1,17 @@
 //! Unified token-provider contract (milestone 6).
 //!
 //! `TokenProvider` is the single interface the product uses to talk to a token.
-//! Three implementations exist, and each one reports only what it can actually
+//! Two implementations exist, and each one reports only what it can actually
 //! do on this host:
 //!
 //! * [`vendor::VendorPkcs11Provider`] — the existing vendor PKCS#11 middleware
 //!   (discovery, certificates, CKA_ID key association, PIN login, RSA signing).
-//! * [`windows::WindowsCryptoProvider`] — the Windows certificate store backed by
-//!   the vendor CSP/KSP (the compatibility route CTSigningHub also uses).
 //! * [`native::NativePcscProvider`] — PC/SC only. It reports readers and ATRs and
 //!   refuses certificate access until a vendor-confirmed device profile and
 //!   legitimate SCP01 credentials exist. It has no PIN path and can never sign.
 //!
 //! Nothing here re-implements signing: the vendor provider delegates to
-//! `token::pkcs11`, the Windows provider to `token::windows_store` and the native
+//! `token::pkcs11` and the native
 //! provider to the already-tested `token::feitian` adapter, which itself refuses
 //! to run without a confirmed profile.
 use crate::esign::online::Algorithm;
@@ -25,8 +23,6 @@ use zeroize::Zeroizing;
 pub mod native;
 pub mod registry;
 pub mod vendor;
-#[cfg(windows)]
-pub mod windows;
 
 type Result<T> = std::result::Result<T, ProviderError>;
 
@@ -36,17 +32,15 @@ type Result<T> = std::result::Result<T, ProviderError>;
 pub enum ProviderKind {
     VendorPkcs11,
     NativePcsc,
-    WindowsCrypto,
 }
 
 impl ProviderKind {
-    pub const ALL: [Self; 3] = [Self::VendorPkcs11, Self::NativePcsc, Self::WindowsCrypto];
+    pub const ALL: [Self; 2] = [Self::VendorPkcs11, Self::NativePcsc];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::VendorPkcs11 => "vendor PKCS#11",
             Self::NativePcsc => "native PC/SC",
-            Self::WindowsCrypto => "Windows certificate store",
         }
     }
 }
@@ -344,17 +338,6 @@ impl Capabilities {
         }
     }
 
-    pub fn windows_store() -> Self {
-        Self {
-            discovery: true,
-            certificate_enumeration: true,
-            key_association: true,
-            authentication: AuthenticationCapability::OsPrompt,
-            signing: SigningCapability::RawRsaDigest,
-            session_lifecycle: true,
-            removal_detection: false,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -4,9 +4,15 @@ use zeroize::{Zeroize, Zeroizing};
 
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SecretPin(String);
+
+impl std::fmt::Debug for SecretPin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretPin(***)")
+    }
+}
 
 impl SecretPin {
     pub fn new(pin: String) -> Self {

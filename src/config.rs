@@ -27,16 +27,21 @@ impl Default for EsignSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CtsignSettings {
-    /// Start the loopback HTTP API when the application opens.
+    /// Start the loopback HTTP API (Digicore Web connection) when the application opens. On by default.
     pub enabled: bool,
     pub port: u16,
+    /// Web origins (e.g. `https://digicore.example.com`) allowed to send the token PIN
+    /// typed on their own page, so signing needs no dialog in this app. Empty = off:
+    /// every request is approved and its PIN typed in the app.
+    pub web_pin_origins: Vec<String>,
 }
 
 impl Default for CtsignSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             port: crate::ctsign::DEFAULT_PORT,
+            web_pin_origins: Vec::new(),
         }
     }
 }

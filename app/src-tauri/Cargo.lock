@@ -1217,6 +1217,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "windows-sys 0.60.2",
+ "winreg",
  "x509-parser",
 ]
 

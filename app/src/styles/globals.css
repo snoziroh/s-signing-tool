@@ -5,8 +5,8 @@
  * Digicore Signing Tool theme on top of HeroUI v3.
  * Tokens follow assets/digicore-design-system.html: ink neutrals, Trust Blue accent,
  * Valid Green / FPT Orange status colours, 4px spacing grid, 8/12/18/24 radii.
- * The window background (--background) is the shell behind the sidebar; pages sit on a
- * white card (--surface).
+ * The assistant uses a compact work surface; document workspaces and auxiliary tools
+ * share the same light and dark tokens.
  */
 
 @theme {
@@ -45,9 +45,9 @@
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
   /* Brand bars (logo) */
-  --color-brand-blue: #3278b9;
-  --color-brand-green: #66a653;
-  --color-brand-orange: #e07a3d;
+  --color-brand-blue: #0969C9;
+  --color-brand-green: #20B951;
+  --color-brand-orange: #FF7A19;
 }
 
 :root,
@@ -74,9 +74,9 @@
   --segment: #ffffff;
 
   /* Trust Blue 600 / 700 */
-  --accent: #3f7aad;
+  --accent: #0969C9;
   --accent-foreground: #ffffff;
-  --accent-text: #2f6795;
+  --accent-text: #0858A8;
   /* Status colours are also used as text on white (>= 4.5:1). */
   --success: #3f7352;
   --success-foreground: #ffffff;
@@ -84,14 +84,14 @@
   --warning-foreground: #ffffff;
   --danger: #a7505a;
   --danger-foreground: #ffffff;
-  --focus: #3f7aad;
+  --focus: #0969C9;
 
   --surface-shadow: 0 1px 2px rgb(20 36 58 / 0.05);
   --field-shadow: 0 1px 2px rgb(20 36 58 / 0.04);
 
   /* App-specific */
   --canvas: #e6ebf1;
-  --stamp: #3278b9;
+  --stamp: #0969C9;
   --card-shadow: 0 1px 2px rgb(20 36 58 / 0.05);
   --shadow-sm: 0 8px 28px rgb(32 53 77 / 0.07);
   --shadow-md: 0 18px 45px rgb(32 53 77 / 0.1);
@@ -121,10 +121,10 @@
   --segment: #2b4161;
 
   /* White button text needs 4.5:1 (4.69); still 3.4:1 against the surface as a UI colour. */
-  --accent: #3f78aa;
+  --accent: #3B8ED9;
   --accent-foreground: #ffffff;
   --accent-soft-foreground: #a9cae3;
-  --accent-text: #8fbbdc;
+  --accent-text: #9CC8F2;
   --success: #7fb393;
   --success-foreground: #0d2417;
   --warning: #dcab5c;
@@ -134,7 +134,7 @@
   --focus: #6a9cc6;
 
   --canvas: #0b1422;
-  --stamp: #5d91bc;
+  --stamp: #3B8ED9;
   --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.02);
   --focus-ring: 0 0 0 3px rgb(93 145 188 / 0.3);
   --row-hover: rgb(255 255 255 / 0.035);
@@ -188,6 +188,21 @@
 }
 
 @layer components {
+  .assistant-home .assistant-task {
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+  }
+  .assistant-home .assistant-task:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .utility-panel {
+    min-height: 0;
+  }
+  @media (max-width: 540px) {
+    .assistant-home { padding: 24px 18px; gap: 20px; }
+    .assistant-home .assistant-task { padding: 16px 12px; }
+    .assistant-home > button { flex-wrap: wrap; }
+  }
   /* ---- PDF canvas ------------------------------------------------------------ */
   .pdf-canvas {
     background-color: var(--canvas);

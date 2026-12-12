@@ -47,12 +47,3 @@ export function BrandMark({
     </span>
   );
 }
-
-/** Windows logo (four panes) for the Windows certificate store. */
-export function WindowsIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-      <path d="M1 2.6 6.7 1.8v5.6H1zM7.4 1.7 15 .6v6.8H7.4zM1 8.1h5.7v5.6L1 12.9zM7.4 8.1H15v6.8l-7.6-1.1z" />
-    </svg>
-  );
-}

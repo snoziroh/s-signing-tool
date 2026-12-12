@@ -2,6 +2,7 @@
 // show a vendor PIN dialog, and verification) runs on blocking threads.
 use crate::{
     AppState, TokenCert,
+    saved::TokenRef,
     stamp::{self, CertFields, SignatureTemplate},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -84,15 +85,34 @@ pub struct CertDto {
     valid_from: String,
     valid_to: String,
     valid_now: bool,
-    /// "store" | "file" | "token-session" | "token"
+    /// "file" | "token-session" | "token" | "saved"
     source: String,
     needs_pin: bool,
+    /// The USB token this certificate sits on (or was last read from).
+    token: Option<TokenRef>,
+}
+
+/// A certificate read from a token earlier whose token is not plugged in now.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCertDto {
+    /// Names the entry when the user removes it from the list.
+    key: String,
+    certificate: CertDto,
+    token: TokenRef,
+    first_read: String,
+    last_seen: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CertList {
+    /// Certificates usable right now: on a plugged USB token, or loaded from a file.
     certificates: Vec<CertDto>,
+    /// Certificates read before whose token is not plugged in.
+    saved: Vec<SavedCertDto>,
+    /// False until the first token scan of this run has finished.
+    scanned: bool,
     reader_status: String,
 }
 
@@ -124,6 +144,7 @@ fn dto(der: &[u8], source: &str, needs_pin: bool) -> Option<CertDto> {
         valid_now,
         source: source.into(),
         needs_pin,
+        token: None,
     })
 }
 
@@ -134,31 +155,58 @@ pub(crate) fn same_serial(a: &str, b: &str) -> bool {
 fn current_list(state: &AppState) -> CertList {
     let mut certificates = Vec::new();
     let tokens = state.tokens.lock().map(|t| t.clone()).unwrap_or_default();
+    let plugged = |der: &[u8]| tokens.iter().find(|t| t.der == der);
     if let Ok(identities) = state.signing.identities.lock() {
         for identity in identities.iter() {
             let source = match identity.source() {
-                Source::WindowsStore => "store",
                 Source::File => "file",
                 Source::Token => "token-session",
             };
-            // A store certificate that is also on a plugged token is signed on the
-            // token directly (see ensure_loaded), so DigiCore asks for the PIN.
-            let on_token = identity.source() == Source::WindowsStore
-                && tokens.iter().any(|t| t.der == identity.der());
-            if let Some(d) = dto(identity.der(), source, on_token) {
+            // A session identity of a token that has been pulled out is no longer available.
+            let on_token = plugged(identity.der());
+            if identity.source() == Source::Token && on_token.is_none() {
+                continue;
+            }
+            if let Some(mut d) = dto(identity.der(), source, false) {
+                d.token = on_token.map(|t| t.token.clone());
                 certificates.push(d);
             }
         }
     }
-    for token in tokens {
-        if let Some(d) = dto(&token.der, "token", true)
+    for token in &tokens {
+        if let Some(mut d) = dto(&token.der, "token", true)
             && !certificates.iter().any(|c| same_serial(&c.id, &d.id))
         {
+            d.token = Some(token.token.clone());
             certificates.push(d);
         }
     }
+    let saved = state
+        .saved
+        .lock()
+        .map(|s| s.items().to_vec())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|item| {
+            let der = item.der()?;
+            if plugged(&der).is_some() {
+                return None;
+            }
+            let mut certificate = dto(&der, "saved", false)?;
+            certificate.token = Some(item.token.clone());
+            Some(SavedCertDto {
+                key: item.key(),
+                certificate,
+                token: item.token,
+                first_read: item.first_read,
+                last_seen: item.last_seen,
+            })
+        })
+        .collect();
     CertList {
         certificates,
+        saved,
+        scanned: state.scanned.load(Ordering::SeqCst),
         reader_status: state
             .reader_status
             .lock()
@@ -167,25 +215,29 @@ fn current_list(state: &AppState) -> CertList {
     }
 }
 
-fn load_store(state: &AppState) {
-    if state.fixture_mode {
-        return;
-    }
-    #[cfg(windows)]
-    if let Ok(certs) = digicore_signing::certstore::personal() {
-        let identities: Vec<_> = certs
-            .into_iter()
-            .filter_map(|c| signing::Identity::windows_store(c).ok())
-            .collect();
-        if !identities.is_empty() {
-            let _ = state.signing.add(identities);
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = state;
+/// Token details out of a PKCS#11 inventory entry (`label`, `manufacturer`, `model`, `serial`).
+fn token_ref(meta: &serde_json::Value) -> TokenRef {
+    let text = |k: &str| meta[k].as_str().unwrap_or("").to_owned();
+    TokenRef::clean(&text("label"), &text("manufacturer"), &text("model"), &text("serial"))
 }
 
-fn scan_tokens(state: &AppState) {
+/// Remembers every certificate of the last scan, so it can be listed when its token is out.
+fn remember_tokens(state: &AppState, tokens: &[TokenCert]) {
+    if tokens.is_empty() {
+        return;
+    }
+    let now = chrono::Local::now().to_rfc3339();
+    if let Ok(mut saved) = state.saved.lock() {
+        for token in tokens {
+            saved.record(&token.der, &token.token, &now);
+        }
+        if let Err(e) = saved.save() {
+            eprintln!("read certificates not saved: {e}");
+        }
+    }
+}
+
+pub(crate) fn scan_tokens(state: &AppState) {
     if state.fixture_mode {
         return;
     }
@@ -230,6 +282,11 @@ fn scan_tokens(state: &AppState) {
         let (Some(module), Some(evidence)) = (&report.selected_module, &report.evidence) else { continue };
         let path = PathBuf::from(&module.path);
         let stages = Arc::new(resolved.stages);
+        let token_info = evidence
+            .token
+            .as_ref()
+            .map(|t| TokenRef::clean(&t.label, &t.manufacturer, &t.model, &t.serial))
+            .unwrap_or_default();
         if let Some(token) = &evidence.token {
             devices.push(serde_json::json!({
                 "module": path, "slot": token.slot, "label": token.label,
@@ -240,7 +297,7 @@ fn scan_tokens(state: &AppState) {
         for cert in &evidence.certificates {
             if let (Ok(der), Ok(key_id)) = (STANDARD.decode(&cert.der_base64), digicore_signing::token::pkcs11::decode_hex(&cert.id_hex)) {
                 if !key_id.is_empty() {
-                    found.push(TokenCert { module: path.clone(), slot: cert.slot, key_id, der, stages: Some(stages.clone()) });
+                    found.push(TokenCert { module: path.clone(), slot: cert.slot, key_id, der, token: token_info.clone(), stages: Some(stages.clone()) });
                 }
             }
         }
@@ -257,6 +314,7 @@ fn scan_tokens(state: &AppState) {
                     continue;
                 };
                 devices.push(device.metadata.clone());
+                let token_info = token_ref(&device.metadata);
                 match provider.certificates(&device.id) {
                     Ok(certificates) => {
                         for certificate in certificates {
@@ -266,6 +324,7 @@ fn scan_tokens(state: &AppState) {
                                     slot,
                                     key_id,
                                     der: certificate.der,
+                                    token: token_info.clone(),
                                     stages: None,
                                 });
                             }
@@ -281,6 +340,7 @@ fn scan_tokens(state: &AppState) {
             certificate_error.get_or_insert_with(|| error.to_string());
         }
     }
+    remember_tokens(state, &found);
     if let Ok(mut tokens) = state.tokens.lock() {
         *tokens = found;
     }
@@ -293,6 +353,7 @@ fn scan_tokens(state: &AppState) {
             None => readers,
         };
     }
+    state.scanned.store(true, Ordering::SeqCst);
 }
 
 /// Certificates offered for a browser signing request: those `accepts` allows
@@ -317,7 +378,6 @@ pub(crate) fn browser_candidates(
             .filter_map(|der| certificate::describe(der).ok().map(|i| i.serinumber))
             .collect()
     };
-    load_store(state);
     let mut serials = allowed(state);
     if serials.is_empty() {
         scan_tokens(state);
@@ -330,11 +390,12 @@ pub(crate) fn browser_candidates(
         .collect()
 }
 
-/// Windows store (instant, no PIN) plus, when `rescan`, PKCS#11 token discovery.
+/// Certificates on the plugged USB tokens (and files loaded this session) plus the
+/// ones read before. With `rescan` the tokens are read again first; otherwise the
+/// last scan is reported as it is.
 #[tauri::command]
 pub async fn list_certificates(app: AppHandle, rescan: bool) -> CmdResult<CertList> {
     blocking(app, move |state| {
-        load_store(state);
         if rescan {
             scan_tokens(state);
         }
@@ -343,31 +404,21 @@ pub async fn list_certificates(app: AppHandle, rescan: bool) -> CmdResult<CertLi
     .await
 }
 
+/// Removes one certificate from the "read" list. It comes back the next time its
+/// token is plugged in and read.
 #[tauri::command]
-pub async fn import_certificate(
-    app: AppHandle,
-    path: String,
-    key_path: Option<String>,
-    password: Option<String>,
-) -> CmdResult<CertList> {
-    blocking(app, move |state| {
-        let identities = match key_path.filter(|k| !k.is_empty()) {
-            Some(key) => signing::load_pem(Path::new(&path), Path::new(&key)),
-            None => signing::load_pkcs12(Path::new(&path), password.as_deref().unwrap_or("")),
+pub fn forget_certificate(state: State<'_, AppState>, key: String) -> CmdResult<CertList> {
+    {
+        let mut saved = state.saved.lock().map_err(err)?;
+        if saved.forget(&key) {
+            saved.save()?;
         }
-        .map_err(err)?;
-        state.signing.add(identities).map_err(err)?;
-        Ok(current_list(state))
-    })
-    .await
+    }
+    Ok(current_list(&state))
 }
 
 /// Makes the certificate usable, logging in to its token first if needed.
-///
-/// A Windows-store certificate that also sits on a plugged token is signed on the
-/// token with the PIN typed in DigiCore. The store route goes through the vendor
-/// CSP, which picks a reader by itself and with two tokens plugged can prompt for
-/// (and fail on) the wrong one.
+/// A token certificate is always signed on the token with the PIN typed in DigiCore.
 pub(crate) fn ensure_loaded(
     state: &AppState,
     serial: &str,
@@ -376,24 +427,11 @@ pub(crate) fn ensure_loaded(
     let pin = pin.filter(|p| !p.is_empty());
     let loaded = state
         .signing
-        .with_identity(serial, |i| Ok((i.der().to_vec(), i.source())))
+        .with_identity(serial, |i| Ok(i.der().to_vec()))
         .ok()
         .flatten();
-    let on_token = |der: &[u8]| {
-        state
-            .tokens
-            .lock()
-            .map(|t| t.iter().any(|t| t.der == der))
-            .unwrap_or(false)
-    };
-    match loaded {
-        Some((der, Source::WindowsStore)) if on_token(&der) => {
-            if pin.is_none() {
-                return Err("Nhập mã PIN token để ký".into());
-            }
-        }
-        Some((der, _)) => return Ok((der, None)),
-        None => {}
+    if let Some(der) = loaded {
+        return Ok((der, None));
     }
     let token = state
         .tokens
@@ -675,15 +713,6 @@ pub fn set_service(
     services(&state)
 }
 
-#[tauri::command]
-pub fn set_api_signing(state: State<'_, AppState>, enabled: bool) -> CmdResult<ServicesDto> {
-    state
-        .signing
-        .api_signing_enabled
-        .store(enabled, Ordering::SeqCst);
-    services(&state)
-}
-
 // ---- Signature templates and PDF preferences ---------------------------------
 
 #[derive(Serialize, Deserialize)]
@@ -695,6 +724,12 @@ pub struct Preferences {
     timestamp_url: String,
     reason: String,
     location: String,
+    /// Start with Windows, minimised to the tray. On by default.
+    pub launch_at_startup: bool,
+    /// Set once the user has tapped the logo in About ten times.
+    developer_unlocked: bool,
+    /// Shows the developer-only pages (connection services). Needs `developer_unlocked`.
+    developer_mode: bool,
 }
 
 impl Default for Preferences {
@@ -706,6 +741,9 @@ impl Default for Preferences {
             timestamp_url: String::new(),
             reason: String::new(),
             location: String::new(),
+            launch_at_startup: true,
+            developer_unlocked: false,
+            developer_mode: false,
         }
     }
 }
@@ -714,9 +752,9 @@ fn preferences_path(state: &AppState) -> PathBuf {
     state.settings_path.with_file_name("app-preferences.json")
 }
 
-#[tauri::command]
-pub fn get_preferences(state: State<'_, AppState>) -> Preferences {
-    let mut prefs: Preferences = std::fs::read(preferences_path(&state))
+/// Reads the saved preferences next to the settings file; defaults when missing or unreadable.
+pub fn read_preferences(path: &Path) -> Preferences {
+    let mut prefs: Preferences = std::fs::read(path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
@@ -728,6 +766,11 @@ pub fn get_preferences(state: State<'_, AppState>) -> Preferences {
 }
 
 #[tauri::command]
+pub fn get_preferences(state: State<'_, AppState>) -> Preferences {
+    read_preferences(&preferences_path(&state))
+}
+
+#[tauri::command]
 pub fn save_preferences(state: State<'_, AppState>, preferences: Preferences) -> CmdResult<()> {
     if preferences.timestamp_enabled
         && !["https://", "http://"]
@@ -736,6 +779,8 @@ pub fn save_preferences(state: State<'_, AppState>, preferences: Preferences) ->
     {
         return Err("Địa chỉ TSA phải bắt đầu bằng https:// hoặc http://".into());
     }
+    crate::startup::set_launch_at_startup(preferences.launch_at_startup)
+        .map_err(|e| format!("Không đổi được mục khởi động cùng Windows: {e}"))?;
     let path = preferences_path(&state);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(err)?;
@@ -904,8 +949,7 @@ pub struct TokenDevice {
     certificates: Vec<CertDto>,
 }
 
-/// USB tokens from the last scan, each with the certificates it holds. A
-/// certificate also present in the Windows store is reported with source "store".
+/// USB tokens from the last scan, each with the certificates it holds.
 #[tauri::command]
 pub fn token_devices(state: State<'_, AppState>) -> CmdResult<Vec<TokenDevice>> {
     let devices = state.token_devices.lock().map_err(err)?.clone();

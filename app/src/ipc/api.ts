@@ -20,7 +20,16 @@ export interface CertFields {
   taxCode: string;
 }
 
-export type CertSource = "store" | "file" | "token-session" | "token";
+/** "token" is on a plugged USB token; "saved" was read from a token that is not plugged in now. */
+export type CertSource = "file" | "token-session" | "token" | "saved";
+
+/** The USB token a certificate sits on (or was last read from). */
+export interface TokenRef {
+  label: string;
+  manufacturer: string;
+  model: string;
+  serial: string;
+}
 
 export interface Certificate {
   id: string;
@@ -33,10 +42,26 @@ export interface Certificate {
   validNow: boolean;
   source: CertSource;
   needsPin: boolean;
+  token?: TokenRef | null;
+}
+
+/** A certificate read from a USB token earlier, listed while that token is out. */
+export interface SavedCertificate {
+  /** Names the entry when it is removed from the list. */
+  key: string;
+  certificate: Certificate;
+  token: TokenRef;
+  firstRead: string;
+  lastSeen: string;
 }
 
 export interface CertList {
+  /** Usable now: on a plugged USB token, or loaded from a file this session. */
   certificates: Certificate[];
+  /** Read before; their token is not plugged in. */
+  saved: SavedCertificate[];
+  /** False until the first token scan of this run has finished. */
+  scanned: boolean;
   readerStatus: string;
 }
 
@@ -50,7 +75,6 @@ export interface TokenDevice {
   pinLocked: boolean;
   pinFinalTry: boolean;
   pinCountLow: boolean;
-  /** source is "store" when the same certificate is also in the Windows store. */
   certificates: Certificate[];
 }
 
@@ -64,7 +88,7 @@ export type CapabilityState =
   | "MIDDLEWARE_REQUIRED"
   | "UNSUPPORTED_DEVICE";
 
-export type ProviderKind = "vendor_pkcs11" | "native_pcsc" | "windows_crypto";
+export type ProviderKind = "vendor_pkcs11" | "native_pcsc";
 
 export interface ProviderCapabilities {
   discovery: boolean;
@@ -219,6 +243,12 @@ export interface Preferences {
   timestampUrl: string;
   reason: string;
   location: string;
+  /** Start with Windows, minimised to the tray. */
+  launchAtStartup: boolean;
+  /** Set after ten taps on the logo in About. */
+  developerUnlocked: boolean;
+  /** Shows developer-only pages (connection services). */
+  developerMode: boolean;
 }
 
 export interface SignatureReport {
@@ -250,7 +280,7 @@ export interface Services {
 
 export interface Settings {
   esign: { enabled: boolean; port: number; fallback_port: number | null; origins: string[] };
-  ctsign: { enabled: boolean; port: number };
+  ctsign: { enabled: boolean; port: number; web_pin_origins: string[] };
 }
 
 export type ServiceName = "esign" | "ctsign";
@@ -315,8 +345,8 @@ export const api = {
   appInfo: () => invoke<{ version: string; platform: string; configPath: string; fixtureMode: boolean }>("app_info"),
   takeInitialFile: () => invoke<string | null>("take_initial_file"),
   listCertificates: (rescan: boolean) => invoke<CertList>("list_certificates", { rescan }),
-  importCertificate: (path: string, password?: string, keyPath?: string) =>
-    invoke<CertList>("import_certificate", { path, password, keyPath }),
+  /** Removes one entry from the "CTS đã đọc" list. */
+  forgetCertificate: (key: string) => invoke<CertList>("forget_certificate", { key }),
   readFile: (path: string) => invoke<ArrayBuffer>("read_file", { path }),
   defaultOutput: (path: string) => invoke<string>("default_output", { path }),
   signPdf: (request: SignRequest) =>
@@ -327,7 +357,6 @@ export const api = {
   services: () => invoke<Services>("services_status"),
   setService: (name: ServiceName, running: boolean) =>
     invoke<Services>("set_service", { name, running }),
-  setApiSigning: (enabled: boolean) => invoke<Services>("set_api_signing", { enabled }),
   getPreferences: () => invoke<Preferences>("get_preferences"),
   savePreferences: (preferences: Preferences) => invoke<void>("save_preferences", { preferences }),
   runSelftest: (module: "all" | ServiceName) => invoke<Check[]>("run_selftest", { module }),

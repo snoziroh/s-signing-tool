@@ -15,13 +15,18 @@
       {
         "label": "main",
         "title": "Digicore Signing Tool",
-        "width": 1320,
-        "height": 840,
-        "minWidth": 980,
-        "minHeight": 620,
+        "width": 720,
+        "height": 700,
+        "minWidth": 720,
+        "minHeight": 700,
+        "maxWidth": 720,
+        "maxHeight": 700,
+        "resizable": false,
+        "maximizable": false,
         "dragDropEnabled": true,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "visible": false
       }
     ],
     "security": {
@@ -51,7 +56,8 @@
         "headerImage": "icons/installer-header.bmp",
         "sidebarImage": "icons/installer-sidebar.bmp",
         "languages": ["Vietnamese", "English"],
-        "displayLanguageSelector": true
+        "displayLanguageSelector": true,
+        "installerHooks": "windows/hooks.nsi"
       }
     },
     "macOS": {

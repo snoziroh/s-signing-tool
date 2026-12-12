@@ -1,5 +1,5 @@
-import { Alert, Button, cn, Kbd, Spinner } from "@heroui/react";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { Alert, Button, cn, Spinner } from "@heroui/react";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   BadgeCheck,
   ChevronLeft,
@@ -14,8 +14,6 @@ import {
   RefreshCw,
   ShieldCheck,
   TriangleAlert,
-  Upload,
-  Usb,
   X,
   ZoomIn,
   ZoomOut,
@@ -24,11 +22,10 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, isTauri, type Certificate, type Preferences } from "../../ipc/api";
 import { caBrand } from "../../lib/brands";
+import { assistantCertificate } from "../../lib/assistant";
 import { openPdf } from "../../lib/pdf";
 import { defaultPlacement } from "../../lib/placement";
 import { stampLines } from "../../lib/stamp";
-import { useDevices } from "../../lib/useDevices";
-import { deviceStages, deviceSummary } from "../../lib/devices";
 import { useCertificates, usePreferences } from "../../queries";
 import { fileName, useApp } from "../../stores/app";
 import { BrandMark } from "../BrandMark";
@@ -36,19 +33,15 @@ import { certName, expiresSoon, formatDate, pinNote, sourceLabel, validity } fro
 import { PdfViewer } from "../PdfViewer";
 import { toast } from "../Toasts";
 import { Dialog } from "../ui/Dialog";
-import { Dropzone } from "../ui/Dropzone";
 import { SecretInput, SelectField, TextInput } from "../ui/Fields";
 import { IconButton } from "../ui/IconButton";
 import { Subhead } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
-import { StatusChip, StatusDot } from "../ui/StatusChip";
+import { StatusChip } from "../ui/StatusChip";
 import { VerifyResults } from "./VerifyView";
+import { AssistantView } from "./AssistantView";
 
-export async function pickPdf(): Promise<string | null> {
-  if (!isTauri()) return "C:\\Users\\DeanOS\\Downloads\\t.pdf";
-  const path = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
-  return typeof path === "string" ? path : null;
-}
+export { pickPdf } from "../../lib/files";
 
 /** The template picked on this screen, or the default one from settings. */
 function templateIndex(prefs: Preferences | undefined, picked: number | null) {
@@ -58,131 +51,6 @@ function templateIndex(prefs: Preferences | undefined, picked: number | null) {
 }
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.length - fileName(path).length)).replace(/[\\/]$/, "");
-
-/* ---------------------------------------------------------------- start screen */
-
-/** What the signer needs before opening a document: usable certificates and plugged tokens. */
-function Readiness() {
-  const certs = useCertificates();
-  const { entries, scanning } = useDevices({ detail: false });
-  const setRoute = useApp((s) => s.setRoute);
-  const list = certs.data?.certificates ?? [];
-  const usable = list.filter((c) => c.validNow);
-  return (
-    <section aria-labelledby="ready-title" className="rounded-xl border border-border bg-surface-secondary/60">
-      <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-        <h2 id="ready-title" className="text-sm font-semibold">
-          Sẵn sàng ký
-        </h2>
-        <Button size="sm" variant="ghost" onPress={() => setRoute("certificates")}>
-          Chứng thư số
-          <ChevronRight className="size-4" />
-        </Button>
-      </div>
-      <ul className="flex flex-col gap-2.5 px-4 pb-4 text-sm">
-        <li className="flex items-start gap-2.5">
-          <BadgeCheck className={cn("mt-0.5 size-4 shrink-0", usable.length ? "text-success" : "text-muted")} />
-          <span className="min-w-0">
-            {certs.isLoading
-              ? "Đang đọc chứng thư…"
-              : usable.length
-                ? `${usable.length} chứng thư còn hiệu lực có thể dùng để ký`
-                : list.length
-                  ? "Không có chứng thư còn hiệu lực"
-                  : "Chưa có chứng thư. Cắm USB token hoặc nhập tệp P12/PFX."}
-          </span>
-        </li>
-        {entries.length === 0 ? (
-          <li className="flex items-start gap-2.5 text-muted">
-            <Usb className="mt-0.5 size-4 shrink-0" />
-            Chưa cắm USB token
-          </li>
-        ) : (
-          entries.map((e) => {
-            const s = deviceSummary(deviceStages(e, scanning));
-            return (
-              <li key={e.key} className="flex items-start gap-2.5">
-                <Usb className="mt-0.5 size-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{e.name}</span>
-                  <span className="flex items-center gap-1.5 text-xs text-muted">
-                    <StatusDot tone={s.tone} />
-                    {s.text}
-                  </span>
-                </span>
-              </li>
-            );
-          })
-        )}
-      </ul>
-    </section>
-  );
-}
-
-function StartScreen() {
-  const { openFile, recent } = useApp();
-  const choose = async () => {
-    const path = await pickPdf();
-    if (path) openFile(path);
-  };
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 pt-8 pb-10 max-[1100px]:px-6">
-        <header>
-          <h1 className="text-xl font-semibold tracking-[-0.01em]">Ký tài liệu</h1>
-          <p className="mt-0.5 text-sm text-muted">Mở tệp PDF, đặt chữ ký trên trang, chọn chứng thư rồi ký.</p>
-        </header>
-        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-1">
-          <Dropzone
-            icon={Upload}
-            title="Kéo thả tệp PDF vào cửa sổ"
-            hint={
-              <>
-                hoặc chọn tệp trên máy tính · <Kbd className="align-middle"><Kbd.Content>Ctrl+O</Kbd.Content></Kbd>
-              </>
-            }
-            onActivate={choose}
-            className="min-h-64"
-            action={
-              <Button onPress={choose}>
-                <FolderOpen className="size-4" />
-                Chọn tệp PDF
-              </Button>
-            }
-          />
-          <Readiness />
-        </div>
-        <section aria-labelledby="recent-title" className="flex flex-col gap-2">
-          <h2 id="recent-title" className="text-sm font-semibold">
-            Tài liệu gần đây
-          </h2>
-          {recent.length ? (
-            <ul className="divide-y divide-separator overflow-hidden rounded-xl border border-border">
-              {recent.map((path) => (
-                <li key={path}>
-                  <button
-                    type="button"
-                    onClick={() => openFile(path)}
-                    className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
-                  >
-                    <FileText className="size-4 shrink-0 text-danger" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{fileName(path)}</span>
-                      <span className="block truncate text-xs text-muted">{folderOf(path)}</span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">Các tệp bạn mở để ký sẽ hiện ở đây.</p>
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
 
 /* ---------------------------------------------------------------- inspector */
 
@@ -282,13 +150,13 @@ function SignPanel({
   const [signError, setSignError] = useState<string | null>(null);
   const [editPath, setEditPath] = useState(false);
   const list = certs.data?.certificates ?? [];
-  const cert = list.find((c) => c.id === app.certId) ?? list[0];
+  const cert = assistantCertificate(list, app.certId);
   const tplIndex = templateIndex(prefs.data, app.templateIndex);
   const template = prefs.data?.templates[tplIndex];
 
   useEffect(() => {
-    if (list[0] && !list.some((c) => c.id === app.certId)) app.setCert(list[0].id);
-  }, [list.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (cert && cert.id !== app.certId) app.setCert(cert.id);
+  }, [cert?.id, app.certId, app.setCert]);
 
   const placed = app.mode === 2 || !!app.placement;
   const requirements: Requirement[] = [
@@ -357,7 +225,7 @@ function SignPanel({
   const st = cert ? validity(cert) : null;
 
   return (
-    <aside aria-label="Thiết lập ký" className="flex w-[340px] shrink-0 flex-col border-l border-border bg-surface max-[1100px]:w-[300px]">
+    <aside aria-label="Thiết lập ký" className="flex h-full min-h-0 w-full flex-col bg-surface">
       <div className="min-h-0 flex-1 divide-y divide-separator overflow-y-auto">
         <InspectorSection
           id="insp-cert"
@@ -385,7 +253,7 @@ function SignPanel({
             </>
           ) : (
             <div className="flex flex-col items-start gap-2 text-sm text-muted">
-              <p>Chưa có chứng thư. Cắm USB token rồi bấm Tìm lại, hoặc nhập tệp P12/PFX.</p>
+              <p>Chưa có chứng thư. Cắm USB token rồi bấm Tìm lại.</p>
               <Button size="sm" variant="secondary" onPress={() => app.setRoute("certificates")}>
                 Mở Chứng thư số
               </Button>
@@ -583,7 +451,7 @@ function SignPanel({
             <p className="text-xs text-muted">
               {busy
                 ? "Đang ký. Không rút USB token cho đến khi hoàn tất."
-                : `Chữ ký gắn với chứng thư đã chọn và được nhúng vào tệp mới; tệp gốc không bị sửa. ${cert.source === "store" ? "Windows sẽ hỏi PIN của token nếu cần." : ""}`}
+                : `Chữ ký gắn với chứng thư đã chọn và được nhúng vào tệp mới; tệp gốc không bị sửa.`}
             </p>
             <button type="submit" hidden />
           </form>
@@ -629,8 +497,10 @@ export function SignView() {
   const [jump, setJump] = useState<{ page: number } | null>(null);
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [signedPath, setSignedPath] = useState<string | null>(null);
+  const [section, setSection] = useState<"document" | "settings">("document");
 
   useEffect(() => {
+    setSection("document");
     if (!app.file) {
       setDoc(null);
       return;
@@ -652,7 +522,7 @@ export function SignView() {
     };
   }, [app.file]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cert = certs.data?.certificates.find((c) => c.id === app.certId) ?? certs.data?.certificates[0];
+  const cert = assistantCertificate(certs.data?.certificates ?? [], app.certId);
   const template = prefs.data?.templates[templateIndex(prefs.data, app.templateIndex)];
   const lines = useMemo(() => (template ? stampLines(template, cert?.fields, app.mode, app.note) : []), [template, cert, app.mode, app.note]);
 
@@ -678,11 +548,16 @@ export function SignView() {
   const onPageChange = useCallback((p: number) => setPage(p), []);
   const go = (p: number) => setJump({ page: p });
 
-  if (!app.file) return <StartScreen />;
+  if (!app.file) return <AssistantView />;
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
+      <nav aria-label="Các bước ký PDF" className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-secondary px-3 py-2">
+        <Button size="sm" variant={section === "document" ? "secondary" : "ghost"} aria-pressed={section === "document"} onPress={() => setSection("document")}><FileText className="size-4" />Tài liệu</Button>
+        <Button size="sm" variant={section === "settings" ? "secondary" : "ghost"} aria-pressed={section === "settings"} isDisabled={!doc || loading} onPress={() => setSection("settings")}><PenLine className="size-4" />Thiết lập & ký</Button>
+        <span role="status" className="ml-auto text-xs text-muted">{app.mode === 2 ? "Chữ ký vô hình" : app.placement ? `Vị trí ký: trang ${app.placement.page}` : "Chưa đặt chữ ký"}</span>
+      </nav>
+      <div className={section === "document" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
         <div role="toolbar" aria-label="Tài liệu" className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
           <IconButton label="Đóng tài liệu" onPress={() => app.openFile(null)}>
             <X className="size-4" />
@@ -736,18 +611,20 @@ export function SignView() {
           <PdfViewer doc={doc} stamp={stamp} onPageChange={onPageChange} scrollTo={jump} />
         )}
       </div>
-      {doc && (
-        <SignPanel
-          doc={doc}
-          lines={lines}
-          page={page}
-          onSigned={(output) => {
-            app.openFile(output);
-            setSignedPath(output);
-            setVerifyOpen(true);
-          }}
-        />
-      )}
+      <div className={section === "settings" ? "min-h-0 flex-1" : "hidden"}>
+        {doc && (
+          <SignPanel
+            doc={doc}
+            lines={lines}
+            page={page}
+            onSigned={(output) => {
+              app.openFile(output);
+              setSignedPath(output);
+              setVerifyOpen(true);
+            }}
+          />
+        )}
+      </div>
       <Dialog
         isOpen={verifyOpen}
         onClose={() => setVerifyOpen(false)}

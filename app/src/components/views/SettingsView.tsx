@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, cn, Label, Radio, RadioGroup } from "@heroui/react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Clock, Image as ImageIcon, Info, MapPin, Monitor, Moon, NotebookPen, Palette, PenLine, Plus, Star, Sun, Trash2, type LucideIcon } from "lucide-react";
+import { Clock, Image as ImageIcon, Info, MapPin, Monitor, Moon, NotebookPen, Palette, PenLine, Plus, Power, Star, Sun, Trash2, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isTauri, type CertFields, type Preferences, type SignatureTemplate } from "../../ipc/api";
 import { stampLines } from "../../lib/stamp";
@@ -105,9 +105,9 @@ function TemplateEditor({ prefs, onSave }: { prefs: Preferences; onSave: (p: Pre
   const save = () => persist(prefs.templates.map((t, i) => (i === index ? draft : t)));
 
   return (
-    <div className="grid grid-cols-[13rem_minmax(0,1fr)] gap-5 max-[1100px]:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <ul aria-label="Mẫu chữ ký" className="flex flex-col gap-0.5">
+    <div className="grid grid-cols-[13rem_minmax(0,1fr)] gap-5 max-[1100px]:grid-cols-[11rem_minmax(0,1fr)] max-[700px]:grid-cols-1">
+      <div className="flex flex-col gap-1 max-[700px]:gap-2">
+        <ul aria-label="Mẫu chữ ký" className="flex flex-col gap-0.5 max-[700px]:flex-row max-[700px]:flex-wrap">
           {prefs.templates.map((t, i) => (
             <li key={i}>
               <button
@@ -129,7 +129,7 @@ function TemplateEditor({ prefs, onSave }: { prefs: Preferences; onSave: (p: Pre
         <Button
           variant="ghost"
           size="sm"
-          className="justify-start"
+          className="justify-start max-[700px]:self-start"
           onPress={() => {
             persist([...prefs.templates, emptyTemplate()]);
             setIndex(prefs.templates.length);
@@ -301,11 +301,13 @@ function TemplateEditor({ prefs, onSave }: { prefs: Preferences; onSave: (p: Pre
   );
 }
 
-type SectionId = "templates" | "signing" | "appearance" | "about";
-const sections: { id: SectionId; label: string; icon: LucideIcon }[] = [
+type SectionId = "templates" | "signing" | "startup" | "appearance" | "developer" | "about";
+const sections: { id: SectionId; label: string; icon: LucideIcon; developerOnly?: boolean }[] = [
   { id: "templates", label: "Mẫu chữ ký", icon: PenLine },
   { id: "signing", label: "Thông tin ký", icon: NotebookPen },
+  { id: "startup", label: "Khởi động", icon: Power },
   { id: "appearance", label: "Giao diện", icon: Palette },
+  { id: "developer", label: "Nhà phát triển", icon: Wrench, developerOnly: true },
   { id: "about", label: "Giới thiệu", icon: Info },
 ];
 
@@ -316,12 +318,24 @@ export function SettingsView() {
   const [section, setSection] = useState<SectionId>("templates");
   const persist = (p: Preferences) => save.mutate(p, { onSuccess: () => toast.ok("Đã lưu"), onError: (e) => toast.error("Không lưu được", e) });
   const p = prefs.data;
+  // The developer section exists only after the logo has been tapped ten times in About.
+  const visibleSections = sections.filter((s) => !s.developerOnly || p?.developerUnlocked);
+  const unlockDeveloper = () => {
+    if (!p) return;
+    save.mutate(
+      { ...p, developerUnlocked: true },
+      {
+        onSuccess: () => toast.ok("Bạn đã là nhà phát triển", "Mục Nhà phát triển đã được thêm vào Cài đặt."),
+        onError: (e) => toast.error("Không lưu được", e),
+      },
+    );
+  };
 
   return (
-    <div className="flex h-full min-h-0">
-      <nav aria-label="Mục cài đặt" className="flex w-56 shrink-0 flex-col gap-0.5 border-r border-border px-3 py-6 max-[1100px]:w-48">
-        <h1 className="mb-3 px-3 text-xl font-semibold tracking-[-0.01em]">Cài đặt</h1>
-        {sections.map((s) => (
+    <div className="flex h-full min-h-0 max-[900px]:flex-col">
+      <nav aria-label="Mục cài đặt" className="flex w-56 shrink-0 flex-col gap-0.5 border-r border-border px-3 py-6 max-[1100px]:w-48 max-[900px]:w-full max-[900px]:flex-row max-[900px]:flex-wrap max-[900px]:gap-1 max-[900px]:border-r-0 max-[900px]:border-b max-[900px]:px-4 max-[900px]:py-3">
+        <h1 className="mb-3 px-3 text-xl font-semibold tracking-[-0.01em] max-[900px]:mb-1 max-[900px]:w-full">Cài đặt</h1>
+        {visibleSections.map((s) => (
           <button
             key={s.id}
             type="button"
@@ -337,7 +351,7 @@ export function SettingsView() {
           </button>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="flex max-w-4xl flex-col gap-6 px-8 pt-6 pb-10 max-[1100px]:px-6">
           {prefs.isLoading && <LoadingState>Đang đọc cài đặt…</LoadingState>}
           {prefs.isError && <ErrorState title="Không đọc được cài đặt" detail={prefs.error} onRetry={() => prefs.refetch()} />}
@@ -387,6 +401,42 @@ export function SettingsView() {
             </Section>
           )}
 
+          {section === "startup" && p && (
+            <Section title="Khởi động" description="Ứng dụng có thể chạy ngầm để giữ kết nối với Digicore.">
+              <Panel>
+                <SettingRow
+                  icon={Power}
+                  title="Khởi động cùng Windows"
+                  description="Mở ứng dụng ẩn khi đăng nhập Windows; biểu tượng nằm trong khay hệ thống (mục biểu tượng ẩn trên thanh tác vụ). Đóng cửa sổ chỉ thu nhỏ xuống khay; chọn Thoát trong menu khay để tắt hẳn."
+                >
+                  <Toggle
+                    label="Khởi động cùng Windows"
+                    isSelected={p.launchAtStartup}
+                    onChange={(v) => persist({ ...p, launchAtStartup: v })}
+                  />
+                </SettingRow>
+              </Panel>
+            </Section>
+          )}
+
+          {section === "developer" && p?.developerUnlocked && (
+            <Section title="Nhà phát triển" description="Dành cho kỹ thuật viên và kiểm thử. Không cần dùng trong sử dụng thông thường.">
+              <Panel>
+                <SettingRow
+                  icon={Wrench}
+                  title="Chế độ Nhà phát triển"
+                  description="Hiện mục Dịch vụ kết nối (cổng cục bộ cho trang web Digicore) trong menu và thanh bên."
+                >
+                  <Toggle
+                    label="Chế độ Nhà phát triển"
+                    isSelected={p.developerMode}
+                    onChange={(v) => persist({ ...p, developerMode: v })}
+                  />
+                </SettingRow>
+              </Panel>
+            </Section>
+          )}
+
           {section === "appearance" && (
             <Section title="Giao diện" description="Chọn sáng, tối hoặc theo cài đặt của Windows. Cũng đổi được ở nút trên thanh tiêu đề.">
               <RadioGroup aria-label="Giao diện" value={app.theme} onChange={(v) => app.setTheme(v as Theme)} orientation="horizontal">
@@ -419,7 +469,7 @@ export function SettingsView() {
 
           {section === "about" && (
             <Section title="Giới thiệu">
-              <AboutPanel />
+              <AboutPanel unlocked={!!p?.developerUnlocked} onUnlock={unlockDeveloper} />
               <Alert>
                 <Alert.Indicator />
                 <Alert.Content>

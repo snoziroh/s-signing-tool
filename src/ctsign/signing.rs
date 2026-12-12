@@ -35,8 +35,6 @@ enum Backend {
         key_id: Vec<u8>,
         pin: Option<Zeroizing<String>>,
     },
-    #[cfg(windows)]
-    Store(crate::certstore::StoreCert),
 }
 
 /// Where a signing identity's private key lives.
@@ -44,7 +42,6 @@ enum Backend {
 pub enum Source {
     File,
     Token,
-    WindowsStore,
 }
 
 pub struct Identity {
@@ -96,17 +93,6 @@ impl Identity {
         })
     }
 
-    #[cfg(windows)]
-    pub fn windows_store(cert: crate::certstore::StoreCert) -> Result<Self> {
-        let der = cert.der();
-        certificate::public_key(&der)?;
-        Ok(Self {
-            info: certificate::describe(&der)?,
-            der,
-            backend: Backend::Store(cert),
-        })
-    }
-
     pub fn der(&self) -> &[u8] {
         &self.der
     }
@@ -115,8 +101,6 @@ impl Identity {
         match &self.backend {
             Backend::Software(_) => Source::File,
             Backend::Token { .. } | Backend::WorkerToken { .. } => Source::Token,
-            #[cfg(windows)]
-            Backend::Store(_) => Source::WindowsStore,
         }
     }
 
@@ -162,10 +146,6 @@ impl Identity {
                     algorithm,
                 )
                 .map_err(|error| anyhow::anyhow!(error.to_string()))?,
-            #[cfg(windows)]
-            Backend::Store(cert) => cert
-                .sign_digest(digest, algorithm)
-                .map_err(|e| anyhow::anyhow!(e))?,
         };
         certificate::public_key(&self.der)?
             .verify(padding(algorithm), digest, &signature)
@@ -182,7 +162,7 @@ pub struct SigningState {
 }
 
 /// Removes token credentials/sessions when one interactive request ends.
-/// Software and OS-store identities remain available; no PIN is reused by the app.
+/// Software identities remain available; no PIN is reused by the app.
 pub struct RequestIdentityScope<'a> {
     state: &'a SigningState,
     serial: String,
@@ -223,6 +203,46 @@ impl SigningState {
             .collect())
     }
 
+    /// What `HubClient/GetCert` lists: certificates loaded in this state plus, when an
+    /// interactive host is present, the ones on the USB tokens plugged in right now.
+    /// A token certificate that is no longer plugged in is not listed.
+    pub fn listed_certificates(&self) -> Result<Vec<CertificateInfo>> {
+        let approval = self.api_approval.as_deref();
+        let on_tokens = approval.map(|a| a.token_certificates()).unwrap_or_default();
+        let token_serials: Vec<String> = on_tokens
+            .iter()
+            .filter_map(|c| certificate::normalize_serial(&c.serinumber).ok())
+            .collect();
+        let mut listed: Vec<CertificateInfo> = Vec::new();
+        {
+            let identities = self
+                .identities
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Signer lock poisoned"))?;
+            for identity in identities.iter() {
+                let stale = approval.is_some()
+                    && identity.source() == Source::Token
+                    && !certificate::normalize_serial(&identity.info.serinumber)
+                        .ok()
+                        .is_some_and(|s| token_serials.contains(&s));
+                if !stale {
+                    listed.push(identity.info.clone());
+                }
+            }
+        }
+        for info in on_tokens {
+            let known = certificate::normalize_serial(&info.serinumber).ok().is_some_and(|s| {
+                listed
+                    .iter()
+                    .any(|l| certificate::normalize_serial(&l.serinumber).ok().as_ref() == Some(&s))
+            });
+            if !known {
+                listed.push(info);
+            }
+        }
+        Ok(listed)
+    }
+
     pub fn add(&self, additions: Vec<Identity>) -> Result<usize> {
         ensure!(
             !additions.is_empty(),
@@ -249,10 +269,9 @@ impl SigningState {
         Ok(())
     }
 
-    /// Runs `f` with the identity whose serial matches. On Windows a certificate
-    /// that is not loaded yet is looked up in CurrentUser\My, like the original.
+    /// Runs `f` with the identity whose serial matches. Only identities loaded
+    /// into this state are used: the Windows certificate store is never read.
     /// Returns `Ok(None)` when no such certificate exists.
-    #[cfg_attr(not(windows), allow(unused_mut))]
     pub fn with_identity<R>(
         &self,
         serial: &str,
@@ -265,23 +284,10 @@ impl SigningState {
                 .as_ref()
                 == Some(&wanted)
         };
-        let mut identities = self
+        let identities = self
             .identities
             .lock()
             .map_err(|_| anyhow::anyhow!("Signer lock poisoned"))?;
-        if !identities.iter().any(&matches) {
-            #[cfg(windows)]
-            for cert in crate::certstore::personal().unwrap_or_default() {
-                if let Ok(identity) = Identity::windows_store(cert)
-                    && matches(&identity)
-                    && !identities
-                        .iter()
-                        .any(|existing| existing.der() == identity.der())
-                {
-                    identities.push(identity);
-                }
-            }
-        }
         let mut matching = identities.iter().filter(|identity| matches(identity));
         let identity = matching.next();
         ensure!(

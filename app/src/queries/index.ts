@@ -16,7 +16,7 @@ export const keys = {
 
 export const scanCertificates = coalesceScans(() => scanning(api.listCertificates(true)));
 
-/** Windows store first (instant), then a background token scan. */
+/** The last known list first (instant), then a background token scan. */
 export function useCertificates() {
   const qc = useQueryClient();
   const query = useQuery({
@@ -40,6 +40,15 @@ export function useCertificates() {
     },
   });
   return { ...query, rescan };
+}
+
+/** Removes one certificate from the "CTS đã đọc" list. */
+export function useForgetCertificate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api.forgetCertificate(key),
+    onSuccess: (data: CertList) => qc.setQueryData(keys.certs, data),
+  });
 }
 
 /** USB tokens from the last scan; refreshed whenever a scan finishes. */
@@ -115,6 +124,11 @@ export function useSaveSettings() {
 
 export function usePreferences() {
   return useQuery({ queryKey: keys.prefs, queryFn: api.getPreferences });
+}
+
+/** Developer-only pages (connection services) show only when developer mode is on. */
+export function useDeveloperMode() {
+  return usePreferences().data?.developerMode === true;
 }
 
 export function useSavePreferences() {

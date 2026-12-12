@@ -1,7 +1,5 @@
 pub mod activity;
 pub mod crypto;
-#[cfg(windows)]
-pub use token::windows_store as certstore;
 pub mod cli_esign;
 pub mod cms;
 pub mod config;

@@ -52,8 +52,7 @@ desktop.ini
 /SOUL.md
 /IDENTITY.md
 /USER.md
-/docs/*
-!/docs/native-engine/
+/docs/
 /reports/
 /memory/
 /agent/
@@ -64,3 +63,18 @@ desktop.ini
 /scripts/digicore/
 /tests/digicore/
 /config/digicore/
+
+# Non-code: only root README.md and license notices are tracked as documentation.
+# Reports, design notes, AI-tooling skills and sample material stay local.
+*.md
+!/README.md
+!/LICENSE*
+!/NOTICE*
+!/packaging/7zip/SOURCE-OFFER.md
+/.claude/skills/
+/.github/skills/
+/.github/agents/
+/assets/digicore-design-system.html
+/app/dev/
+*.pdf
+/packaging/7zip/readme.txt

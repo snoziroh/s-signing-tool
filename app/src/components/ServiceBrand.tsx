@@ -1,9 +1,9 @@
 import esignerLogo from "../assets/services/esigner.png";
-import ctsigninghubLogo from "../assets/services/ctsigninghub.png";
+import digicoreWebLogo from "../assets/services/digicore-web.png";
 
 export const serviceBrands = {
   esign: { name: "eSigner", version: "1.1.0", logo: esignerLogo },
-  ctsign: { name: "CTSigningHub", version: "1.2.0", logo: ctsigninghubLogo },
+  ctsign: { name: "Digicore Web", version: "1.0.0", logo: digicoreWebLogo },
 } as const;
 
 export function ServiceLogo({ service, className }: { service: keyof typeof serviceBrands; className?: string }) {

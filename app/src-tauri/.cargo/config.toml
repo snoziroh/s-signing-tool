@@ -1,0 +1,7 @@
+# Read by cargo when `tauri build` / `tauri dev` runs in this folder.
+
+[env]
+# Web origins trusted to send the USB token PIN typed on their own page (comma-separated,
+# scheme://host[:port], no path). Compiled into the app: see BUILD_WEB_PIN_ORIGINS in
+# src/bridge.rs. A DIGICORE_WEB_PIN_ORIGINS set in the shell or CI overrides this value.
+DIGICORE_WEB_PIN_ORIGINS = "https://192.223.15.158:30044,https://signinghub.fptdev.site:8882"

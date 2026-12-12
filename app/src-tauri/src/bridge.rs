@@ -23,6 +23,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// How long a prompt waits for the user before the request fails.
 const WAIT: Duration = Duration::from_secs(120);
 
+/// Web origins whose pages may send the token PIN, set when the app is built:
+/// `DIGICORE_WEB_PIN_ORIGINS=https://digicore.example` (comma-separated). Empty = none.
+const BUILD_WEB_PIN_ORIGINS: &str = match option_env!("DIGICORE_WEB_PIN_ORIGINS") {
+    Some(origins) => origins,
+    None => "",
+};
+
 struct Answer {
     cert_id: Option<String>,
     pin: Option<Zeroizing<String>>,
@@ -214,6 +221,86 @@ impl digicore_signing::ctsign::approval::Approval for BrowserSigning {
         let (_der, _stages) = commands::ensure_loaded(&state, &cert_id, answer.pin.as_ref().map(|p| p.as_str()))?;
         drop(answer.pin);
         sign()
+    }
+
+    fn token_certificates(&self) -> Vec<digicore_signing::ctsign::model::CertificateInfo> {
+        use digicore_signing::ctsign::certificate;
+        let Some(app) = self.app.get() else {
+            return Vec::new();
+        };
+        let state = app.state::<AppState>();
+        commands::scan_tokens(&state);
+        state
+            .tokens
+            .lock()
+            .map(|tokens| {
+                tokens
+                    .iter()
+                    .filter_map(|t| certificate::describe(&t.der).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn trusts_page_pin(&self, origin: &str) -> bool {
+        self.origin_trusted(origin)
+    }
+
+    fn with_page_pin(
+        &self,
+        request: &digicore_signing::ctsign::approval::Request,
+        pin: &str,
+        sign: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        use digicore_signing::ctsign::certificate;
+        if !self.origin_trusted(&request.origin) {
+            return Err("Website chưa được tin cậy để nhập PIN trên web".into());
+        }
+        let app = self.app.get().ok_or("Ứng dụng chưa sẵn sàng")?;
+        let _turn = self.turn.lock().map_err(|_| "Hộp thoại ký đang bận")?;
+        let state = app.state::<AppState>();
+        let found = commands::browser_candidates(&state, |der| {
+            certificate::describe(der).is_ok_and(|c| {
+                commands::same_serial(&c.serinumber, &request.serial)
+                    && certificate::time_valid(der).unwrap_or(false)
+            })
+        });
+        let cert_id = found
+            .iter()
+            .map(|c| c.id.clone())
+            .find(|id| commands::same_serial(id, &request.serial))
+            .ok_or("Không có chứng thư còn hiệu lực khớp yêu cầu; hãy cắm token rồi thử lại")?;
+        // The PIN is used for this request's login only; the scope drops the token session after.
+        let _identity_scope = state
+            .signing
+            .request_scope(&cert_id)
+            .map_err(|e| e.to_string())?;
+        let (_der, _stages) = commands::ensure_loaded(&state, &cert_id, Some(pin))?;
+        // A PKCS#11 token login (ensure_loaded above) verifies the PIN. A key held by the
+        // Windows store or a file has no PIN we can check: for a website the user trusted,
+        // the confirmation and PIN step already happened on that page, so sign directly.
+        sign()
+    }
+}
+
+impl BrowserSigning {
+    fn origin_trusted(&self, origin: &str) -> bool {
+        let Some(app) = self.app.get() else {
+            return false;
+        };
+        let state = app.state::<AppState>();
+        let origin = origin.trim().trim_end_matches('/').to_ascii_lowercase();
+        if origin.is_empty() {
+            return false;
+        }
+        // Origins fixed by the build (DIGICORE_WEB_PIN_ORIGINS) are trusted without any setting.
+        if digicore_signing::ctsign::approval::parse_origin_list(BUILD_WEB_PIN_ORIGINS).contains(&origin) {
+            return true;
+        }
+        state.settings.lock().is_ok_and(|settings| {
+            digicore_signing::ctsign::approval::parse_origin_list(&settings.ctsign.web_pin_origins.join(","))
+                .contains(&origin)
+        })
     }
 }
 

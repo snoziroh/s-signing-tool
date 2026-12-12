@@ -2,7 +2,7 @@ import { cn, Tooltip } from "@heroui/react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "react-aria-components";
 import type { ServiceState } from "../../ipc/api";
-import { useServices } from "../../queries";
+import { useDeveloperMode, useServices } from "../../queries";
 import { useApp } from "../../stores/app";
 import { StatusDot, type Tone } from "../ui/StatusChip";
 import { ServiceLogo, serviceBrands } from "../ServiceBrand";
@@ -50,8 +50,10 @@ function NavLink({ item, rail }: { item: NavItem; rail: boolean }) {
   );
 }
 
-function Group({ group, rail }: { group: NavGroup; rail: boolean }) {
+function Group({ group, rail, devMode }: { group: NavGroup; rail: boolean; devMode: boolean }) {
   const id = `nav-${group.label}`;
+  const items = group.items.filter((item) => !item.devOnly || devMode);
+  if (items.length === 0) return null;
   return (
     <div role="group" aria-labelledby={rail ? undefined : id} aria-label={rail ? group.label : undefined} className="flex flex-col gap-0.5">
       {rail ? (
@@ -61,7 +63,7 @@ function Group({ group, rail }: { group: NavGroup; rail: boolean }) {
           {group.label}
         </div>
       )}
-      {group.items.map((item) => (
+      {items.map((item) => (
         <NavLink key={item.route} item={item} rail={rail} />
       ))}
     </div>
@@ -99,6 +101,7 @@ function ServiceLine({ service, state, rail }: { service: keyof typeof serviceBr
 }
 
 export function Sidebar({ rail }: { rail: boolean }) {
+  const devMode = useDeveloperMode();
   const services = useServices();
   const setRoute = useApp((s) => s.setRoute);
   const collapsed = useApp((s) => s.sidebarCollapsed);
@@ -111,24 +114,26 @@ export function Sidebar({ rail }: { rail: boolean }) {
     <nav aria-label="Điều hướng chính" className={cn("flex shrink-0 flex-col pb-2", rail ? "w-14 px-2" : "w-[220px] px-2.5")}>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
         {navGroups.map((g) => (
-          <Group key={g.label} group={g} rail={rail} />
+          <Group key={g.label} group={g} rail={rail} devMode={devMode} />
         ))}
       </div>
       <div className="flex flex-col gap-1 border-t border-border pt-2">
-        <RailTip label={summary} rail={rail}>
-          <Button
-            aria-label={summary}
-            onPress={() => setRoute("services")}
-            className={cn(
-              "flex cursor-pointer flex-col gap-1.5 rounded-lg text-left transition-colors hover:bg-foreground/[0.05]",
-              focus,
-              rail ? "items-center px-0 py-2" : "px-3 py-2",
-            )}
-          >
-            <ServiceLine service="esign" state={services.data?.esign} rail={rail} />
-            <ServiceLine service="ctsign" state={services.data?.ctsign} rail={rail} />
-          </Button>
-        </RailTip>
+        {devMode && (
+          <RailTip label={summary} rail={rail}>
+            <Button
+              aria-label={summary}
+              onPress={() => setRoute("services")}
+              className={cn(
+                "flex cursor-pointer flex-col gap-1.5 rounded-lg text-left transition-colors hover:bg-foreground/[0.05]",
+                focus,
+                rail ? "items-center px-0 py-2" : "px-3 py-2",
+              )}
+            >
+              <ServiceLine service="esign" state={services.data?.esign} rail={rail} />
+              <ServiceLine service="ctsign" state={services.data?.ctsign} rail={rail} />
+            </Button>
+          </RailTip>
+        )}
         {wide && (
           <RailTip label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} rail={rail}>
             <Button

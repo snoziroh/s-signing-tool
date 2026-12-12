@@ -4,7 +4,7 @@ import { CornerDownLeft, FolderOpen, Monitor, Moon, RefreshCw, Search, Sun, type
 import { useEffect, useMemo, useState } from "react";
 import { useApp, type Route } from "../stores/app";
 import { api } from "../ipc/api";
-import { keys, scanCertificates } from "../queries";
+import { keys, scanCertificates, useDeveloperMode } from "../queries";
 import { allNav } from "./shell/nav";
 import { normalize } from "./ui/Fields";
 import { pickPdf } from "./views/SignView";
@@ -20,9 +20,13 @@ interface Command {
 export function CommandPalette() {
   const app = useApp();
   const qc = useQueryClient();
+  const devMode = useDeveloperMode();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
-  const go = (route: Route) => () => app.setRoute(route);
+  const go = (route: Route) => () => {
+    if (route === "sign" && !useApp.getState().file) pickPdf().then((p) => p && app.openFile(p));
+    else app.setRoute(route);
+  };
   const commands: Command[] = useMemo(
     () => [
       { group: "Hành động", label: "Mở tệp PDF để ký", icon: FolderOpen, hint: "Ctrl+O", run: () => pickPdf().then((p) => p && app.openFile(p)) },
@@ -39,7 +43,7 @@ export function CommandPalette() {
           });
         },
       },
-      ...allNav.map((n) => ({
+      ...allNav.filter((n) => !n.devOnly || devMode).map((n) => ({
         group: "Đi tới",
         label: n.label,
         icon: n.icon,
@@ -50,7 +54,7 @@ export function CommandPalette() {
       { group: "Giao diện", label: "Giao diện tối", icon: Moon, run: () => app.setTheme("dark") },
       { group: "Giao diện", label: "Giao diện theo hệ thống", icon: Monitor, run: () => app.setTheme("system") },
     ],
-    [], // eslint-disable-line react-hooks/exhaustive-deps
+    [devMode], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const filtered = commands.filter((c) => normalize(`${c.group} ${c.label} ${c.hint ?? ""}`).includes(normalize(query)));
 

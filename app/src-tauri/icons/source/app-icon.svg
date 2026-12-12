@@ -1,15 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- DigiCore app icon (source for `pnpm tauri icon`). Ink-950 tile, brand mark centred with generous clear space. -->
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1b2d45"/>
-      <stop offset="1" stop-color="#14243a"/>
-    </linearGradient>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#tile)"/>
-  <g transform="translate(512 512) skewX(-8) translate(-290 -190)">
-    <rect x="0" y="0" width="170" height="380" rx="52" fill="#3278b9"/>
-    <rect x="205" y="0" width="170" height="380" rx="52" fill="#e07a3d"/>
-    <rect x="410" y="0" width="170" height="380" rx="52" fill="#66a653"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="logo-title logo-desc"><title id="logo-title">DigiCore app icon</title><desc id="logo-desc">Biểu tượng ứng dụng DigiCore</desc><rect width="512" height="512" rx="110" fill="#FFFFFF"/><rect x="2" y="2" width="508" height="508" rx="108" fill="none" stroke="#E5EDF5" stroke-width="4"/><g transform="translate(31 139) scale(.83)"><defs><clipPath id="dc-panels-clip" clipPathUnits="userSpaceOnUse"><path d="M 97 34 H 194 C 206 34 211 40 205 54 L 149 191 C 137 217 120 232 95 232 H 11 C 2 232 -1 226 5 213 L 71 66 C 80 46 87 34 97 34 Z"/><path d="M 278 0 H 377 C 389 0 394 6 388 20 L 294 236 C 283 256 266 268 244 268 H 142 C 134 268 132 260 138 247 L 232 37 C 245 11 260 0 278 0 Z"/><path d="M 432 43 H 526 C 537 43 540 50 534 63 L 456 219 C 443 241 427 250 405 250 H 314 C 304 250 300 243 306 230 L 386 79 C 398 56 414 43 432 43 Z"/></clipPath></defs><path d="M 97 34 H 194 C 206 34 211 40 205 54 L 149 191 C 137 217 120 232 95 232 H 11 C 2 232 -1 226 5 213 L 71 66 C 80 46 87 34 97 34 Z" fill="#0969C9"/><path d="M 278 0 H 377 C 389 0 394 6 388 20 L 294 236 C 283 256 266 268 244 268 H 142 C 134 268 132 260 138 247 L 232 37 C 245 11 260 0 278 0 Z" fill="#FF7A19"/><path d="M 432 43 H 526 C 537 43 540 50 534 63 L 456 219 C 443 241 427 250 405 250 H 314 C 304 250 300 243 306 230 L 386 79 C 398 56 414 43 432 43 Z" fill="#20B951"/><path d="M 46 181 C 83 149 157 94 205 89 C 231 87 230 100 220 124 C 211 144 199 164 214 166 C 228 166 267 135 277 139 C 289 143 274 170 294 166 C 338 152 435 119 501 103" fill="none" stroke="#FFFFFF" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#dc-panels-clip)"/></g></svg>

@@ -44,7 +44,6 @@ export function pinState(d: TokenDevice): { tone: Tone; text: string; help: stri
 export const providerLabel: Record<ProviderKind, string> = {
   vendor_pkcs11: "Phần mềm của hãng (PKCS#11)",
   native_pcsc: "Native PC/SC",
-  windows_crypto: "Kho chứng thư Windows",
 };
 
 export const middlewareSourceLabel: Record<string, string> = {

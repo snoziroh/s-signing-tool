@@ -2,8 +2,33 @@
 // Never used inside the desktop app.
 import type { ActivityEntry, CertList, Check, Preferences, Services, Settings, SignatureReport, ServiceName } from "./api";
 
-const certs: CertList = {
+const tokenA = { label: "CA2 NEXTWAVES", manufacturer: "SecureMetric", model: "ST3Ace", serial: "3B6A0C1F22D4" };
+const tokenB = { label: "VNPT-CA", manufacturer: "Feitian", model: "ePass2003", serial: "7C41D0A9E512" };
+
+let certs: CertList = {
   readerStatus: "Đã nhận USB token: SecureMetric ST3Ace",
+  scanned: true,
+  saved: [
+    {
+      key: "b17c0e5a92d4f801",
+      token: tokenB,
+      firstRead: "2026-11-02T09:14:00+07:00",
+      lastSeen: "2026-11-16T17:40:00+07:00",
+      certificate: {
+        id: "3A1F00B2C4D5E6F7",
+        fields: { commonName: "CÔNG TY CỔ PHẦN ABC", organization: "CÔNG TY CỔ PHẦN ABC", unit: "", email: "ketoan@abc.vn", taxCode: "0101234567" },
+        subject: "CN=CÔNG TY CỔ PHẦN ABC",
+        issuer: "CN=VNPT-CA, O=VNPT, C=VN",
+        issuerName: "VNPT-CA",
+        validFrom: "2025-03-01 08:00:00",
+        validTo: "2027-03-01 08:00:00",
+        validNow: true,
+        source: "saved",
+        needsPin: false,
+        token: tokenB,
+      },
+    },
+  ],
   certificates: [
     {
       id: "5402BC5CACCE669C202400020009A540",
@@ -20,8 +45,9 @@ const certs: CertList = {
       validFrom: "2026-10-20 11:03:15",
       validTo: "2029-08-30 10:15:46",
       validNow: true,
-      source: "store",
-      needsPin: false,
+      source: "token",
+      needsPin: true,
+      token: tokenA,
     },
     {
       id: "5402BC5CACCE669C2024000200083C56",
@@ -40,6 +66,7 @@ const certs: CertList = {
       validNow: true,
       source: "token",
       needsPin: true,
+      token: tokenA,
     },
   ],
 };
@@ -47,12 +74,12 @@ const certs: CertList = {
 let services: Services = {
   esign: { available: true, unavailableReason: null, running: false, address: null, error: null },
   ctsign: { available: true, unavailableReason: null, running: true, address: "127.0.0.1:32101", error: null },
-  apiSigning: false,
+  apiSigning: true,
 };
 
 let settings: Settings = {
   esign: { enabled: false, port: 8768, fallback_port: 8769, origins: ["https://thuedientu.gdt.gov.vn"] },
-  ctsign: { enabled: true, port: 32101 },
+  ctsign: { enabled: true, port: 32101, web_pin_origins: [] },
 };
 
 let preferences: Preferences = {
@@ -74,6 +101,9 @@ let preferences: Preferences = {
   timestampUrl: "",
   reason: "",
   location: "",
+  launchAtStartup: true,
+  developerUnlocked: false,
+  developerMode: false,
 };
 
 const reports: SignatureReport[] = [
@@ -97,7 +127,7 @@ const checks: Check[] = [
   { module: "ESIGN", name: "WebSocket: chặn origin lạ", outcome: "pass", detail: "HTTP 403" },
   { module: "CTSIGN", name: "Vector chữ ký .NET", outcome: "pass", detail: "Trùng byte-for-byte" },
   { module: "CTSIGN", name: "API GetCert", outcome: "pass", detail: '{"status":200}' },
-  { module: "CHUNG", name: "Kho chứng thư Windows", outcome: "skip", detail: "Chế độ xem trước" },
+  { module: "CHUNG", name: "Driver USB token", outcome: "skip", detail: "Chế độ xem trước" },
 ];
 
 const base = { client: "", target: "", certificate: "", signer: "", message: "" };
@@ -121,7 +151,9 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
       case "take_initial_file":
         return null;
       case "list_certificates":
-      case "import_certificate":
+        return certs;
+      case "forget_certificate":
+        certs = { ...certs, saved: certs.saved.filter((s) => s.key !== args?.key) };
         return certs;
       case "read_file":
         return fetch("/dev/sample.pdf").then((r) => r.arrayBuffer());
@@ -153,9 +185,6 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
         };
         return services;
       }
-      case "set_api_signing":
-        services = { ...services, apiSigning: Boolean(args?.enabled) };
-        return services;
       case "get_preferences":
         return preferences;
       case "save_preferences":
@@ -209,20 +238,6 @@ export async function mock<T>(cmd: string, args?: Record<string, unknown>): Prom
                 signing: "raw_rsa_digest",
                 sessionLifecycle: true,
                 removalDetection: true,
-              },
-            },
-            {
-              provider: "windows_crypto",
-              available: true,
-              detail: "CurrentUser\\My enumerates read-only",
-              capabilities: {
-                discovery: true,
-                certificateEnumeration: true,
-                keyAssociation: true,
-                authentication: "os_prompt",
-                signing: "raw_rsa_digest",
-                sessionLifecycle: true,
-                removalDetection: false,
               },
             },
           ],

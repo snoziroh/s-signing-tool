@@ -16,8 +16,8 @@ const commandLabels: Record<string, string> = {
   CER_001: "Ký xác thực chứng thư",
   ONLINE_XML_CER_001: "Ký tờ khai trực tuyến",
   ONLINE_SUBMIT_SIGNING_001: "Ký nộp hồ sơ trực tuyến",
-  CTS_SIGNHASH: "Ký hash SHA-256 qua CTSigningHub",
-  CTS_SIGNPDF: "Ký PDF qua CTSigningHub",
+  CTS_SIGNHASH: "Ký hash SHA-256 qua Digicore Web",
+  CTS_SIGNPDF: "Ký PDF qua Digicore Web",
 };
 
 /** Splits an origin so the host reads first and an insecure scheme stands out. */
@@ -158,7 +158,7 @@ export function BrowserSignDialog() {
               <Alert.Title>Trang web đã gửi kèm mã PIN</Alert.Title>
               <Alert.Description>
                 DigiCore không dùng mã PIN do trang gửi.{" "}
-                {needsPin ? "Hãy tự nhập mã PIN ở ô bên dưới." : cert?.source === "store" ? "Windows sẽ tự hỏi PIN của token khi cần." : "Chứng thư này không cần nhập PIN ở đây."}
+                {needsPin ? "Hãy tự nhập mã PIN ở ô bên dưới." : "Chứng thư này không cần nhập PIN ở đây."}
               </Alert.Description>
             </Alert.Content>
           </Alert>

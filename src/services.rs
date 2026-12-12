@@ -148,13 +148,13 @@ impl CtsignService {
             .runtime
             .block_on(tokio::net::TcpListener::bind(address.as_str()))
             .map_err(|e| {
-                // Windows reports a port held by http.sys (e.g. the original
-                // CTSigningHub) as PermissionDenied (10013) rather than AddrInUse.
+                // Windows reports a port held by http.sys (e.g. another
+                // signing service) as PermissionDenied (10013) rather than AddrInUse.
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
                 ) {
-                    format!("Cổng {} đang bị ứng dụng khác giữ (có thể CTSigningHub gốc). Đổi cổng trong Cài đặt hoặc đóng ứng dụng đó", settings.port)
+                    format!("Cổng {} đang bị ứng dụng khác giữ (có thể phần mềm ký khác). Đổi cổng trong Cài đặt hoặc đóng ứng dụng đó", settings.port)
                 } else {
                     format!("CTSIGN không mở được {address}: {e}")
                 }

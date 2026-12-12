@@ -1,48 +1,10 @@
-import { cn, Dropdown, Kbd, Label, Spinner } from "@heroui/react";
-import { Check, Copy, Minus, Monitor, Moon, RefreshCw, Search, Square, Sun, Usb, X } from "lucide-react";
+import { cn, Dropdown, Label } from "@heroui/react";
+import { ArrowLeft, BadgeCheck, Check, FileText, History, House, Minus, Monitor, Moon, MoreHorizontal, Plug, RefreshCw, Search, Settings2, Sun, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { isTauri } from "../../ipc/api";
-import { useScan } from "../../lib/scan";
-import { shortName, useUsb } from "../../lib/usb";
-import { resolvedTheme, useApp, type Theme } from "../../stores/app";
-
-/**
- * USB token presence, live from the PC/SC watcher. Presence is not readiness: the chip stays
- * neutral and says the token is plugged; certificate state lives on the certificates screen.
- */
-function TokenChip() {
-  const { readers, ready } = useUsb();
-  const reading = useScan((s) => s.scanning);
-  const setRoute = useApp((s) => s.setRoute);
-  const present = readers.filter((r) => r.present);
-  const label = !ready
-    ? "Đang kiểm tra USB token…"
-    : present.length === 0
-      ? "Chưa cắm USB token"
-      : reading
-        ? "Đang đọc USB token…"
-        : present.length === 1
-          ? shortName(present[0].name)
-          : `${present.length} USB token đã cắm`;
-  return (
-    <Button
-      onPress={() => setRoute("certificates")}
-      aria-label={`${label}. Mở Chứng thư số`}
-      className={cn(
-        "flex h-7 max-w-[16rem] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface/70 px-2.5 text-xs text-foreground/85 outline-none transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus",
-        !present.length && "text-muted",
-      )}
-    >
-      {reading && present.length ? (
-        <Spinner size="sm" color="current" className="size-3.5" />
-      ) : (
-        <Usb className={cn("size-3.5 shrink-0", present.length ? "text-accent-text" : "text-muted")} />
-      )}
-      <span className="truncate">{label}</span>
-    </Button>
-  );
-}
+import { useDeveloperMode } from "../../queries";
+import { fileName, resolvedTheme, useApp, type Theme } from "../../stores/app";
 
 /** Version being installed; src-tauri/src/updater.rs emits "app-update" a few seconds before it restarts. */
 function useUpdatingVersion() {
@@ -111,44 +73,16 @@ function ThemeMenu() {
   );
 }
 
-/** Follows the native maximized state so the middle caption button shows Maximize or Restore. */
-function useMaximized() {
-  const [maximized, setMaximized] = useState(false);
-  useEffect(() => {
-    if (!isTauri()) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
-      const w = getCurrentWindow();
-      const sync = () => w.isMaximized().then((m) => !disposed && setMaximized(m));
-      sync();
-      const fn = await w.onResized(sync);
-      if (disposed) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-  return maximized;
-}
-
-/** Windows 11 caption buttons: 46×44, red close, outside the drag region. */
+/** The fixed-size tool keeps only minimize and close outside the drag region. */
 function WindowControls() {
-  const maximized = useMaximized();
   if (!isTauri()) return null;
   const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
   const cls =
     "grid h-11 w-[46px] place-items-center text-foreground/80 outline-none transition-colors duration-100 hover:bg-foreground/[0.07] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus";
-  const toggle = maximized ? "Khôi phục" : "Phóng to";
   return (
     <div className="flex self-stretch">
       <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" className={cls} onClick={() => win().then((w) => w.minimize())}>
         <Minus className="size-4" strokeWidth={1.5} />
-      </button>
-      <button type="button" aria-label={toggle} title={toggle} className={cls} onClick={() => win().then((w) => w.toggleMaximize())}>
-        {maximized ? <Copy className="size-3.5 -scale-x-100" strokeWidth={1.5} /> : <Square className="size-3.5" strokeWidth={1.5} />}
       </button>
       <button
         type="button"
@@ -164,41 +98,48 @@ function WindowControls() {
 }
 
 /** One title bar: it doubles as the frameless window's drag region (empty areas only). */
-export function TitleBar({ rail }: { rail: boolean }) {
-  const { setPaletteOpen, setRoute } = useApp();
+export function TitleBar() {
+  const { route, workspaceRoute, recent, openFile, setPaletteOpen, setRoute } = useApp();
+  const developer = useDeveloperMode();
+  const chromeButton = "flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg px-2.5 text-sm text-foreground/85 outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-focus";
   return (
-    <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-3 pl-3">
-      <div data-tauri-drag-region className={cn("flex shrink-0 items-center", rail ? "w-9" : "w-[196px] pl-1")}>
+    <header data-tauri-drag-region className="flex h-16 shrink-0 items-center gap-2 bg-surface pl-4">
+      {workspaceRoute !== "home" && <Button aria-label="Về Trợ lý ký số" className={chromeButton} onPress={() => setRoute("home")}><ArrowLeft className="size-4" /></Button>}
+      <div data-tauri-drag-region className="flex shrink-0 items-center">
         <button
           type="button"
-          onClick={() => setRoute("sign")}
+          onClick={() => setRoute("home")}
           className="flex cursor-pointer items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          aria-label="DigiCore Signing Tool, về Ký tài liệu"
+          aria-label="DigiCore Signing Tool, về Trợ lý ký số"
         >
-          <img src="/logo.svg" alt="" className={rail ? "h-4 w-8" : "h-[18px] w-9"} draggable={false} />
-          {!rail && (
+          <img src="/logo.svg" alt="" className="h-6 w-10" draggable={false} />
             <span className="flex flex-col text-left leading-none">
               <span className="text-sm leading-4 font-bold tracking-[-0.01em]">DigiCore</span>
               <span className="text-2xs leading-3 text-muted">Signing Tool</span>
             </span>
-          )}
         </button>
       </div>
-      <Button
-        aria-label="Tìm lệnh hoặc chức năng (Ctrl+K)"
-        onPress={() => setPaletteOpen(true)}
-        className="flex h-8 w-full max-w-[400px] min-w-0 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/70 px-2.5 text-sm text-muted outline-none transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        <Search className="size-4 shrink-0" />
-        <span className="truncate">Tìm lệnh hoặc chức năng…</span>
-        <Kbd className="ml-auto hidden sm:inline-flex">
-          <Kbd.Content>Ctrl+K</Kbd.Content>
-        </Kbd>
-      </Button>
-      <div data-tauri-drag-region className="h-full min-w-4 flex-1" />
+      <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
       <UpdateChip />
-      <TokenChip />
+      <Button aria-label="Mở chứng thư và USB token" onPress={() => setRoute("certificates")} className={cn(chromeButton, route === "certificates" && "bg-row-selected")}><BadgeCheck className="size-4" /><span className="max-[650px]:hidden">Chứng thư</span></Button>
+      <Button aria-label="Cài đặt" onPress={() => setRoute("settings")} className={cn(chromeButton, route === "settings" && "bg-row-selected")}><Settings2 className="size-4" /></Button>
       <ThemeMenu />
+      <Dropdown>
+        <Dropdown.Trigger aria-label="Thêm công cụ" className={chromeButton}><MoreHorizontal className="size-4" /></Dropdown.Trigger>
+        <Dropdown.Popover placement="bottom end" className="min-w-52">
+          <Dropdown.Menu aria-label="Công cụ ký số" onAction={(key) => {
+            if (key === "commands") setPaletteOpen(true);
+            else if (String(key).startsWith("recent:")) openFile(String(key).slice(7));
+            else if (key === "home" || key === "history" || key === "services") setRoute(key);
+          }}>
+            <Dropdown.Item id="home" textValue="Trợ lý ký số"><House className="size-4" /><Label>Trợ lý ký số</Label></Dropdown.Item>
+            <Dropdown.Item id="history" textValue="Lịch sử hoạt động"><History className="size-4" /><Label>Lịch sử hoạt động</Label></Dropdown.Item>
+            <Dropdown.Item id="commands" textValue="Tìm lệnh Ctrl+K"><Search className="size-4" /><Label>Tìm lệnh</Label><span className="ml-auto text-xs text-muted">Ctrl+K</span></Dropdown.Item>
+            {recent.map((path) => <Dropdown.Item key={path} id={`recent:${path}`} textValue={`Mở lại ${fileName(path)}`}><FileText className="size-4" /><Label className="max-w-64 truncate">Mở lại {fileName(path)}</Label></Dropdown.Item>)}
+            {developer && <Dropdown.Item id="services" textValue="Dịch vụ kết nối"><Plug className="size-4" /><Label>Dịch vụ kết nối</Label></Dropdown.Item>}
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
       <WindowControls />
       {!isTauri() && <span className="w-1" />}
     </header>

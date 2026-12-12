@@ -211,7 +211,6 @@ pub fn assess(
 pub fn unified_status(policy: SelectionPolicy) -> UnifiedStatus {
     let native = NativePcscProvider::new();
     let vendor = VendorPkcs11Provider::discovered();
-    let windows = windows_provider();
     let mut errors = Vec::new();
 
     let (devices, native_detail, native_failed) = match native.discover() {
@@ -252,20 +251,6 @@ pub fn unified_status(policy: SelectionPolicy) -> UnifiedStatus {
             capabilities: vendor.capabilities(),
         },
     ];
-    match &windows {
-        Some(provider) => providers.push(ProviderAvailability {
-            provider: ProviderKind::WindowsCrypto,
-            available: provider.0,
-            detail: provider.1.clone(),
-            capabilities: super::Capabilities::windows_store(),
-        }),
-        None => providers.push(ProviderAvailability {
-            provider: ProviderKind::WindowsCrypto,
-            available: false,
-            detail: "the Windows certificate store exists only on Windows".into(),
-            capabilities: super::Capabilities::windows_store(),
-        }),
-    }
     // Keep the advertised order stable for the UI.
     providers.sort_by_key(|provider| provider.provider);
 
@@ -274,27 +259,6 @@ pub fn unified_status(policy: SelectionPolicy) -> UnifiedStatus {
         providers,
         readers: assess(&devices, vendor_available, policy),
         errors,
-    }
-}
-
-/// `(available, detail)` for the Windows store provider, or `None` off Windows.
-fn windows_provider() -> Option<(bool, String)> {
-    #[cfg(windows)]
-    {
-        let provider = super::windows::WindowsCryptoProvider::new();
-        let available = provider.available();
-        Some((
-            available,
-            if available {
-                "CurrentUser\\My enumerates read-only".into()
-            } else {
-                "the Windows certificate store could not be read".into()
-            },
-        ))
-    }
-    #[cfg(not(windows))]
-    {
-        None
     }
 }
 

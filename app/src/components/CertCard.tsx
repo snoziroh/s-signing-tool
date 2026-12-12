@@ -1,4 +1,4 @@
-import type { Certificate } from "../ipc/api";
+import type { Certificate, TokenRef } from "../ipc/api";
 import type { Tone } from "./ui/StatusChip";
 
 export function expiresSoon(validTo: string) {
@@ -25,17 +25,27 @@ export function validity(c: Certificate): { tone: Tone; text: string } {
 
 export const certName = (c: Certificate) => c.fields.commonName || c.subject;
 
+export function formatDateTime(value: string) {
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? value : new Date(t).toLocaleString("vi-VN");
+}
+
 export const sourceLabel: Record<Certificate["source"], string> = {
-  store: "Kho Windows",
   file: "Tệp P12/PFX",
   "token-session": "USB token",
   token: "USB token",
+  saved: "USB token (đã đọc)",
 };
+
+/** Name of the token a certificate sits on, as the user knows it. */
+export function tokenName(token?: TokenRef | null) {
+  return token ? token.label || token.model || token.manufacturer || "USB token" : "";
+}
 
 /** What happens about the PIN when this certificate signs. */
 export function pinNote(c: Certificate) {
+  if (c.source === "saved") return "Cắm lại USB token để ký";
   if (c.needsPin) return "Nhập PIN của token khi ký";
-  if (c.source === "store") return "Windows sẽ hỏi PIN của token nếu cần";
   if (c.source === "file") return "Đã mở bằng mật khẩu trong phiên này";
   return "Không cần nhập PIN";
 }

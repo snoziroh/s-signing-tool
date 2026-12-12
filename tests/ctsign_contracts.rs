@@ -433,3 +433,99 @@ async fn signpdf_follows_original_contract() {
     assert_eq!(reports.len(), 2);
     assert!(reports.iter().all(|r| r.valid()));
 }
+
+#[tokio::test]
+async fn a_page_pin_signs_only_for_a_trusted_origin_and_never_shows_a_dialog() {
+    use std::sync::Mutex;
+    struct Trust(Mutex<Vec<String>>);
+    impl approval::Approval for Trust {
+        fn with_approval(
+            &self,
+            _: &approval::Request,
+            _: &mut dyn FnMut() -> Result<(), String>,
+        ) -> Result<(), String> {
+            panic!("a PIN request must not open the approval dialog");
+        }
+        fn trusts_page_pin(&self, origin: &str) -> bool {
+            origin == "https://web.example"
+        }
+        fn with_page_pin(
+            &self,
+            _: &approval::Request,
+            pin: &str,
+            sign: &mut dyn FnMut() -> Result<(), String>,
+        ) -> Result<(), String> {
+            self.0.lock().unwrap().push(pin.to_owned());
+            if pin == "0000" {
+                return Err("Sai PIN".into());
+            }
+            sign()
+        }
+    }
+    let trust = Arc::new(Trust(Mutex::new(Vec::new())));
+    let mut state = state();
+    state.api_approval = Some(trust.clone());
+    state.api_signing_enabled.store(true, Ordering::SeqCst);
+    let send = |origin: Option<&'static str>, pin: &'static str| {
+        let state = state.clone();
+        async move {
+            let body = json!({"serinumber":fixture()["serial"],"pin":pin,"hash":[{"DLieuHash":fixture()["digest"]}]});
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri("/api/HubClient/SignHash")
+                .header(header::HOST, "127.0.0.1:32001")
+                .header("Content-Type", "application/json");
+            if let Some(origin) = origin {
+                builder = builder.header(header::ORIGIN, origin);
+            }
+            let response = api::router(state, 32001)
+                .oneshot(builder.body(Body::from(body.to_string())).unwrap())
+                .await
+                .unwrap();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            serde_json::from_slice::<Value>(&bytes).unwrap()
+        }
+    };
+    let refused = send(Some("https://evil.example"), "1234").await;
+    assert_eq!(refused["status"], 403);
+    assert!(refused["data"].is_null());
+    assert_eq!(send(None, "1234").await["status"], 403);
+    assert!(trust.0.lock().unwrap().is_empty(), "an untrusted origin's PIN is never used");
+
+    let signed = send(Some("https://web.example"), "1234").await;
+    assert_eq!(signed["status"], 200);
+    assert_eq!(signed["data"][0]["CKy"], fixture()["signature"]);
+    let wrong = send(Some("https://web.example"), "0000").await;
+    assert_eq!(wrong["status"], 401);
+    assert_eq!(wrong["message"], "Sai PIN");
+    assert_eq!(*trust.0.lock().unwrap(), vec!["1234", "0000"]);
+}
+
+
+/// The desktop app lists the certificates on plugged tokens before any signing loaded
+/// them into the state, so a web page can see the token and link it.
+#[tokio::test]
+async fn getcert_lists_token_certificates_before_any_signing() {
+    struct Plugged(Vec<digicore_signing::ctsign::model::CertificateInfo>);
+    impl approval::Approval for Plugged {
+        fn with_approval(
+            &self,
+            _: &approval::Request,
+            sign: &mut dyn FnMut() -> Result<(), String>,
+        ) -> Result<(), String> {
+            sign()
+        }
+        fn token_certificates(&self) -> Vec<digicore_signing::ctsign::model::CertificateInfo> {
+            self.0.clone()
+        }
+    }
+    let info = certificate::describe(include_bytes!("fixtures/ctsign/certificate.der")).unwrap();
+    let state = SigningState {
+        api_approval: Some(Arc::new(Plugged(vec![info.clone()]))),
+        ..Default::default()
+    };
+    let (_, response) = call(state, "GET", "/api/HubClient/GetCert", Value::Null).await;
+    assert_eq!(response["status"], 200);
+    assert_eq!(response["data"][0]["serinumber"], json!(info.serinumber));
+    assert_eq!(response["data"].as_array().unwrap().len(), 1);
+}

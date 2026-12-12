@@ -1,9 +1,9 @@
 import { Alert, Button, Label, NumberField, Spinner } from "@heroui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, FlaskConical, Lock, Play, Square } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Check, type ServiceName, type ServiceState, type Settings } from "../../ipc/api";
-import { keys, useSaveSettings, useServiceMutation, useServices, useSettings } from "../../queries";
+import { useSaveSettings, useServiceMutation, useServices, useSettings } from "../../queries";
 import { Page } from "../Page";
 import { ServiceLogo, serviceBrands } from "../ServiceBrand";
 import { toast } from "../Toasts";
@@ -178,8 +178,42 @@ function Service({
   );
 }
 
-/** The three separate gates a web request passes; none implies the next. */
-function Gates({ running, apiSigning }: { running: boolean; apiSigning: boolean }) {
+/** Trusted websites may send the token PIN typed on their own page, so signing needs no dialog here. */
+function WebPinOrigins({ origins, onChange }: { origins: string[]; onChange: (origins: string[]) => void }) {
+  const [draft, setDraft] = useState(origins.join("\n"));
+  useEffect(() => setDraft(origins.join("\n")), [origins]);
+  const commit = () => {
+    const list = [...new Set(draft.split(/[\s,;]+/).map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean))];
+    const bad = list.find((o) => !/^https?:\/\/[^/\s]+$/i.test(o));
+    if (bad) {
+      toast.error("Địa chỉ không hợp lệ", `"${bad}" phải có dạng https://tên-miền (không có đường dẫn).`);
+      setDraft(origins.join("\n"));
+      return;
+    }
+    if (list.join("\n") !== origins.join("\n")) onChange(list);
+  };
+  return (
+    <div className="px-4 py-3.5">
+      <div className="text-sm font-medium">Website được nhập PIN trên web</div>
+      <p className="text-sm text-muted">
+        Mỗi dòng một địa chỉ (ví dụ https://digicore.congty.vn). Website trong danh sách có thể gửi PIN do bạn nhập trên trang của họ; khi đó yêu cầu ký
+        không hiện hộp thoại trong ứng dụng: bước xác nhận và nhập PIN đã làm trên trang đó. Với khóa trong tệp P12/PFX (không có PIN để kiểm tra), website này ký được mà không cần PIN đúng. Để trống để luôn duyệt và nhập PIN tại đây. Chỉ thêm website bạn tin cậy hoàn toàn.
+      </p>
+      <textarea
+        aria-label="Website được nhập PIN trên web"
+        className="mt-2 min-h-16 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs"
+        placeholder="https://digicore.congty.vn"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        spellCheck={false}
+      />
+    </div>
+  );
+}
+
+/** The gates a web request passes; API signing itself is always on while the app runs. */
+function Gates({ running }: { running: boolean }) {
   const gate = (label: string, value: string, tone: Tone) => (
     <div className="min-w-0 flex-1 basis-40 rounded-lg border border-border bg-surface px-3 py-2">
       <div className="text-xs text-muted">{label}</div>
@@ -191,13 +225,11 @@ function Gates({ running, apiSigning }: { running: boolean; apiSigning: boolean 
   const arrow = <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted max-[1100px]:hidden" />;
   return (
     <div className="flex flex-col gap-2 px-4 py-3.5">
-      <div className="text-sm font-medium">Một yêu cầu ký từ trang web phải qua cả ba bước</div>
+      <div className="text-sm font-medium">Một yêu cầu ký từ trang web phải qua hai bước</div>
       <div className="flex flex-wrap items-center gap-2">
         {gate("1. Dịch vụ", running ? "Đang chạy" : "Đã dừng", running ? "ok" : "neutral")}
         {arrow}
-        {gate("2. Ký qua API", apiSigning ? "Cho phép" : "Không cho phép", apiSigning ? "ok" : "neutral")}
-        {arrow}
-        {gate("3. Từng yêu cầu", "Luôn hỏi bạn", "info")}
+        {gate("2. Từng yêu cầu", "Luôn hỏi bạn", "info")}
       </div>
     </div>
   );
@@ -303,8 +335,6 @@ export function ServicesView() {
   const settings = useSettings();
   const save = useSaveSettings();
   const toggle = useServiceMutation();
-  const qc = useQueryClient();
-  const [apiBusy, setApiBusy] = useState(false);
   const s = settings.data;
   const update = (next: Settings) =>
     save.mutate(next, {
@@ -313,14 +343,6 @@ export function ServicesView() {
     });
   const setRunning = (name: ServiceName, running: boolean) =>
     toggle.mutate({ name, running }, { onError: (e) => toast.error(running ? "Không khởi động được dịch vụ" : "Không dừng được dịch vụ", e) });
-  const setApiSigning = (v: boolean) => {
-    setApiBusy(true);
-    api
-      .setApiSigning(v)
-      .then((d) => qc.setQueryData(keys.services, d))
-      .catch((e) => toast.error("Không đổi được quyền ký qua API", e))
-      .finally(() => setApiBusy(false));
-  };
   const busy = toggle.isPending || save.isPending;
 
   return (
@@ -364,7 +386,7 @@ export function ServicesView() {
           </Service>
           <Service
             id="ctsign"
-            purpose="API tương thích CTSigningHub (bản gốc dùng cổng 32001) cho phần mềm và trang web: GetCert, SignHash, signpdf."
+            purpose="Kết nối Digicore Web (cổng mặc định 32001): trang /usb-tokens và các trang web Digicore dùng dịch vụ này để đọc chứng thư và ký hash/PDF."
             protocol="HTTP"
             state={services.data?.ctsign}
             port={s.ctsign.port}
@@ -374,13 +396,11 @@ export function ServicesView() {
             onPort={(port) => update({ ...s, ctsign: { ...s.ctsign, port } })}
             onAutostart={(enabled) => update({ ...s, ctsign: { ...s.ctsign, enabled } })}
           >
-            <SettingRow
-              title="Cho phép ký qua API"
-              description="Khi tắt, SignHash và signpdf trả lỗi 403; GetCert vẫn hoạt động. Khi bật, mỗi yêu cầu vẫn phải được bạn duyệt trong hộp thoại."
-            >
-              <Toggle label="Cho phép ký qua API" isSelected={!!services.data?.apiSigning} isDisabled={apiBusy || !services.data} onChange={setApiSigning} />
-            </SettingRow>
-            <Gates running={!!services.data?.ctsign.running} apiSigning={!!services.data?.apiSigning} />
+            <Gates running={!!services.data?.ctsign.running} />
+            <WebPinOrigins
+              origins={s.ctsign.web_pin_origins ?? []}
+              onChange={(web_pin_origins) => update({ ...s, ctsign: { ...s.ctsign, web_pin_origins } })}
+            />
           </Service>
         </>
       )}

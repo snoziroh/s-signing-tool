@@ -19,6 +19,10 @@ pub struct SignHashRequest {
     #[serde(default)]
     pub signature: Option<String>,
     pub hash: Vec<HashInfo>,
+    /// PIN typed on the web page. Used only for an origin the user trusted in the
+    /// app settings; never logged or stored (see `Approval::with_page_pin`).
+    #[serde(default)]
+    pub pin: Option<crate::token::worker_protocol::SecretPin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

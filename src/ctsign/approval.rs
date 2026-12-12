@@ -24,6 +24,30 @@ pub trait Approval: Send + Sync {
         request: &Request,
         sign: &mut dyn FnMut() -> Result<(), String>,
     ) -> Result<(), String>;
+
+    /// Certificates currently readable on the plugged USB tokens (a fresh scan).
+    /// Listed by `HubClient/GetCert` so a web page can see a token before any
+    /// signing has loaded it. Headless hosts have no tokens to scan.
+    fn token_certificates(&self) -> Vec<crate::ctsign::model::CertificateInfo> {
+        Vec::new()
+    }
+
+    /// The user trusts this web origin to collect the token PIN on its own page, so
+    /// a request carrying a PIN from it needs no per-request dialog. Off by default.
+    fn trusts_page_pin(&self, _origin: &str) -> bool {
+        false
+    }
+
+    /// Signs with a PIN typed on the web page. Only called when `trusts_page_pin`
+    /// holds for `request.origin`; implementations must re-check it.
+    fn with_page_pin(
+        &self,
+        _request: &Request,
+        _pin: &str,
+        _sign: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        Err("Chưa cho phép nhập PIN trên web".into())
+    }
 }
 
 pub fn run<T>(
@@ -70,5 +94,28 @@ mod tests {
         });
         assert!(result.is_err());
         assert!(!signed);
+    }
+}
+
+/// Parses a comma-separated list of web origins (e.g. `https://a.example,https://b.example`).
+/// Entries are trimmed, lower-cased and stripped of trailing slashes; empty entries are dropped.
+pub fn parse_origin_list(list: &str) -> Vec<String> {
+    list.split(',')
+        .map(|o| o.trim().trim_end_matches('/').to_ascii_lowercase())
+        .filter(|o| !o.is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod origin_list_tests {
+    use super::parse_origin_list;
+
+    #[test]
+    fn parses_trims_and_normalizes_origins() {
+        assert_eq!(
+            parse_origin_list(" https://Digicore.Example/ , ,https://b.example"),
+            vec!["https://digicore.example", "https://b.example"]
+        );
+        assert!(parse_origin_list("").is_empty());
     }
 }

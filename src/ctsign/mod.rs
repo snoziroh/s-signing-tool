@@ -1,4 +1,4 @@
-//! CTSIGN: Rust reconstruction of the CTSigningHub hash-signing API.
+//! CTSIGN: local hash/PDF signing API used by Digicore Web.
 pub mod api;
 pub mod approval;
 pub mod certificate;

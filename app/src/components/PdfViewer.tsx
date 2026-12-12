@@ -166,7 +166,10 @@ export function PdfViewer({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const fit = (w: number) => setFitWidth(Math.max(240, Math.min(w - 96, 1000)));
+    const fit = (w: number) => {
+      // Keep the preview scale while the document step is hidden behind signing settings.
+      if (w > 0) setFitWidth(Math.max(240, Math.min(w - 96, 1000)));
+    };
     fit(el.clientWidth);
     const ro = new ResizeObserver(() => fit(el.clientWidth));
     ro.observe(el);

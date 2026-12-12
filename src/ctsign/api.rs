@@ -43,6 +43,12 @@ pub fn router(state: SigningState, port: u16) -> Router {
                         HeaderValue::from_static("application/json; charset=utf-8"),
                     );
                 }
+                // Chrome Private Network Access: a public https page (Digicore Web)
+                // may reach this loopback service only if the preflight allows it.
+                response.headers_mut().insert(
+                    "access-control-allow-private-network",
+                    HeaderValue::from_static("true"),
+                );
                 if response.status() == StatusCode::NOT_FOUND {
                     response
                         .headers_mut()
@@ -128,7 +134,10 @@ const MAX_BODY: usize = 1024 * 1024;
 /// Records each API call in the activity history: endpoint, origin, certificate
 /// serial and the API status. Hashes, PDF data and images are not kept.
 async fn record_call(request: Request, next: middleware::Next) -> HttpResponse {
-    if request.method() == Method::OPTIONS {
+    if request.method() == Method::OPTIONS
+        || request.uri().path().trim_matches('/').eq_ignore_ascii_case("api/digicore/ping")
+    {
+        // The web page polls ping to detect the tool; keep it out of the history.
         return next.run(request).await;
     }
     let origin = request
@@ -217,10 +226,32 @@ async fn dispatch(
         return StatusCode::NOT_FOUND.into_response();
     }
     match (parts[1].as_str(), parts[2].as_str()) {
+        ("digicore", "ping") => Json(json!({
+            "status": 200,
+            "message": "SUCCESS",
+            "data": {
+                "app": "Digicore Signing Tool",
+                "version": env!("CARGO_PKG_VERSION"),
+                "apiSigning": state.api_signing_enabled.load(Ordering::SeqCst),
+                // This origin may send the token PIN with a signing request.
+                "webPin": state.api_approval.as_deref().is_some_and(|approval| {
+                    headers
+                        .get(header::ORIGIN)
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|origin| approval.trusts_page_pin(origin))
+                }),
+            }
+        }))
+        .into_response(),
         ("info", "getinfocert") => Json(json!("1")).into_response(),
         ("signhash", "version") => Json(json!("3333333333333333")).into_response(),
         ("hubclient", "getcert") => {
-            let result = match state.certificates() {
+            // Reading the tokens blocks (PKCS#11), so it runs off the async runtime.
+            let listing = state.clone();
+            let listed = tokio::task::spawn_blocking(move || listing.listed_certificates())
+                .await
+                .unwrap_or_else(|e| Err(anyhow::anyhow!(e)));
+            let result = match listed {
                 Ok(certs) if certs.is_empty() => Response {
                     status: 0,
                     data: None,
@@ -246,7 +277,7 @@ async fn dispatch(
                 ))
                 .into_response();
             }
-            let request = match serde_json::from_slice::<SignHashRequest>(&body) {
+            let mut request = match serde_json::from_slice::<SignHashRequest>(&body) {
                 Ok(request) => request,
                 Err(e) => {
                     return Json(Response::<Value>::error(
@@ -256,15 +287,29 @@ async fn dispatch(
                     .into_response();
                 }
             };
+            let pin = request
+                .pin
+                .take()
+                .filter(|pin| !pin.expose().is_empty());
+            // The body holds the PIN, so bind the request to its digests instead.
+            let digests = request
+                .hash
+                .iter()
+                .map(|h| h.digest.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
             let consent = approval_request(
                 Operation::SignHash,
                 &headers,
-                &body,
+                if pin.is_some() { digests.as_bytes() } else { &body },
                 &request.serinumber,
                 request.hash.len(),
             );
-            match tokio::task::spawn_blocking(move || {
-                approved(&state, &consent, || state.sign_hash(request))
+            match tokio::task::spawn_blocking(move || match pin {
+                Some(pin) => approved_with_pin(&state, &consent, pin.expose(), || {
+                    state.sign_hash(request)
+                }),
+                None => approved(&state, &consent, || state.sign_hash(request)),
             })
             .await
             {
@@ -364,6 +409,42 @@ fn approved<T>(
     }) {
         Ok(response) => response,
         Err(_) => Response::error(403, "Người dùng chưa chấp thuận hoặc yêu cầu đã hết hạn"),
+    }
+}
+
+/// Signing with a PIN typed on the web page. Refused unless the user trusted this origin
+/// in the app settings; the error is reported as is (a wrong PIN must not look like a
+/// declined dialog, and the caller must not retry blindly: tokens lock after a few tries).
+fn approved_with_pin<T>(
+    state: &SigningState,
+    request: &approval::Request,
+    pin: &str,
+    sign: impl FnOnce() -> Response<T>,
+) -> Response<T> {
+    let Some(approval) = state.api_approval.as_deref() else {
+        return Response::error(403, "Cần ứng dụng desktop duyệt từng yêu cầu ký");
+    };
+    if !approval.trusts_page_pin(&request.origin) {
+        return Response::error(
+            403,
+            "Website này chưa được tin cậy để nhập PIN trên web. Thêm vào Digicore Signing Tool (Dịch vụ → Digicore Web → Website được nhập PIN) hoặc để trống PIN rồi nhập trong Tool.",
+        );
+    }
+    let mut sign = Some(sign);
+    let mut result = None;
+    let outcome = approval.with_page_pin(request, pin, &mut || {
+        let sign = sign.take().ok_or("Yêu cầu ký đã được xử lý")?;
+        result = Some(if state.api_signing_enabled.load(Ordering::SeqCst) {
+            sign()
+        } else {
+            Response::error(403, "Quyền yêu cầu ký qua API đã được tắt")
+        });
+        Ok(())
+    });
+    match (outcome, result) {
+        (Ok(()), Some(response)) => response,
+        (Err(message), _) => Response::error(401, message),
+        (Ok(()), None) => Response::error(403, "Yêu cầu ký không được xử lý"),
     }
 }
 

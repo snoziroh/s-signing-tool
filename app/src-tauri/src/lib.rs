@@ -1,7 +1,9 @@
 // Tauri shell around the `digicore_signing` signing core.
 mod bridge;
 mod commands;
+mod saved;
 mod stamp;
+mod startup;
 mod updater;
 mod usb;
 
@@ -12,8 +14,15 @@ use digicore_signing::{
 };
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering as AtomicOrdering},
+    },
 };
+use tauri::{AppHandle, Manager};
+
+/// True once the tray icon exists; closing the window only hides it when there is a way back.
+static TRAY_READY: AtomicBool = AtomicBool::new(false);
 
 /// One certificate found on a USB token via PKCS#11 (not logged in yet).
 #[derive(Clone)]
@@ -22,6 +31,8 @@ pub struct TokenCert {
     pub slot: u64,
     pub key_id: Vec<u8>,
     pub der: Vec<u8>,
+    /// The token it was read from (label, maker, model, serial).
+    pub token: saved::TokenRef,
     pub stages: Option<Arc<Vec<digicore_signing::token::embedded::archive::PreparedExtraction>>>,
 }
 
@@ -33,10 +44,62 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub settings_path: PathBuf,
     pub tokens: Mutex<Vec<TokenCert>>,
+    /// Certificates read from USB tokens before, kept between runs.
+    pub saved: Mutex<saved::SavedStore>,
+    /// True once a token scan has finished at least once in this run.
+    pub scanned: AtomicBool,
     /// Token devices from the last PKCS#11 scan (label, maker, PIN state…).
     pub token_devices: Mutex<Vec<serde_json::Value>>,
     pub reader_status: Mutex<String>,
     pub initial_file: Mutex<Option<String>>,
+}
+
+/// Brings the main window to the front (from the tray, or when a PDF is opened).
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Notification-area icon: left click opens the window; the menu has "Thoát" (quit).
+fn build_tray(app: &AppHandle) {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let result = (|| -> tauri::Result<()> {
+        let open = MenuItem::with_id(app, "open", "Mở Digicore Signing Tool", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Thoát", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&open, &quit])?;
+        let mut builder = TrayIconBuilder::with_id("main")
+            .tooltip("Digicore Signing Tool")
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| match event.id.as_ref() {
+                "open" => show_main_window(app),
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    show_main_window(tray.app_handle());
+                }
+            });
+        if let Some(icon) = app.default_window_icon() {
+            builder = builder.icon(icon.clone());
+        }
+        builder.build(app)?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => TRAY_READY.store(true, AtomicOrdering::SeqCst),
+        Err(e) => eprintln!("tray icon unavailable: {e}"),
+    }
 }
 
 pub fn run(initial_file: Option<String>) {
@@ -44,6 +107,13 @@ pub fn run(initial_file: Option<String>) {
         && std::env::var("DIGICORE_TEST_FIXTURES").as_deref() == Ok("1");
     let settings_path = config::default_path();
     let settings = Settings::load(&settings_path).unwrap_or_default();
+    let prefs = commands::read_preferences(&settings_path.with_file_name("app-preferences.json"));
+    // Keep the Run entry in step with the saved choice (on by default for new installs).
+    if let Err(e) = startup::set_launch_at_startup(prefs.launch_at_startup) {
+        eprintln!("startup entry: {e}");
+    }
+    let autostarted = std::env::args().any(|a| a == startup::AUTOSTART_ARG);
+    let show_at_launch = !autostarted || initial_file.is_some();
     digicore_signing::activity::open(settings_path.with_file_name("activity.jsonl"));
     // Browser signing requests are approved by the user in this window.
     let browser = Arc::new(bridge::BrowserSigning::default());
@@ -53,10 +123,10 @@ pub fn run(initial_file: Option<String>) {
         SigningState::default()
     };
     signing.api_approval = Some(browser.clone());
-    if fixture_mode {
-        // Isolated QA build still requires the real UI decision for each call.
-        signing.api_signing_enabled.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
+    // Web signing (SignHash/signpdf) is always available while the desktop app runs;
+    // each request is still approved by the user in this window, so no global switch.
+    signing.api_signing_enabled.store(true, std::sync::atomic::Ordering::SeqCst);
+    let saved_path = settings_path.with_file_name("read-certificates.json");
     let ctsign = CtsignService::new(signing.clone()).expect("tokio runtime");
     let state = AppState {
         fixture_mode,
@@ -66,6 +136,8 @@ pub fn run(initial_file: Option<String>) {
         settings: Mutex::new(settings.clone()),
         settings_path,
         tokens: Mutex::new(Vec::new()),
+        saved: Mutex::new(saved::SavedStore::load(saved_path)),
+        scanned: AtomicBool::new(false),
         token_devices: Mutex::new(Vec::new()),
         reader_status: Mutex::new(String::new()),
         initial_file: Mutex::new(initial_file),
@@ -80,9 +152,24 @@ pub fn run(initial_file: Option<String>) {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .on_window_event(|window, event| {
+            // Closing the window keeps the app running in the tray; "Thoát" in the tray menu quits.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && TRAY_READY.load(AtomicOrdering::SeqCst)
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .manage(usb::UsbState::default())
         .manage(browser.clone())
         .setup(move |app| {
+            // The window starts hidden (tauri.conf.json). Show it unless started at sign-in.
+            if show_at_launch {
+                show_main_window(app.handle());
+            }
+            build_tray(app.handle());
             if !fixture_mode {
                 usb::spawn(app.handle().clone());
             } else if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
@@ -96,20 +183,13 @@ pub fn run(initial_file: Option<String>) {
                 let state = tauri::Manager::state::<AppState>(app);
                 let _ = state.esign.lock().unwrap().start(&settings.esign);
             }
-            // Token PIN dialogs (Windows store keys) open in front of our window.
-            #[cfg(windows)]
-            if let Some(hwnd) =
-                tauri::Manager::get_webview_window(app, "main").and_then(|w| w.hwnd().ok())
-            {
-                digicore_signing::certstore::set_owner_window(hwnd.0 as isize);
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::take_initial_file,
             commands::list_certificates,
-            commands::import_certificate,
+            commands::forget_certificate,
             commands::read_file,
             commands::default_output,
             commands::sign_pdf,
@@ -118,7 +198,6 @@ pub fn run(initial_file: Option<String>) {
             commands::save_settings,
             commands::services_status,
             commands::set_service,
-            commands::set_api_signing,
             commands::get_preferences,
             commands::save_preferences,
             commands::run_selftest,

@@ -20,7 +20,7 @@ pub enum Channel {
     App,
     /// eSigner-compatible WebSocket plugin.
     Esign,
-    /// CTSigningHub-compatible HTTP API.
+    /// Digicore Web local HTTP API.
     Ctsign,
 }
 

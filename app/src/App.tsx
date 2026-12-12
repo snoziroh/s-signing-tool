@@ -2,14 +2,10 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BrowserSignDialog } from "./components/BrowserSignDialog";
 import { CommandPalette } from "./components/CommandPalette";
-import { Sidebar } from "./components/shell/Sidebar";
 import { TitleBar } from "./components/shell/TitleBar";
-import { useRail } from "./components/shell/useRail";
+import { UtilityPanel } from "./components/shell/UtilityPanel";
 import { Toasts, toast } from "./components/Toasts";
-import { CertificatesView } from "./components/views/CertificatesView";
-import { HistoryView } from "./components/views/HistoryView";
-import { ServicesView } from "./components/views/ServicesView";
-import { SettingsView } from "./components/views/SettingsView";
+import { AssistantView } from "./components/views/AssistantView";
 import { SignView } from "./components/views/SignView";
 import { VerifyView } from "./components/views/VerifyView";
 import { api, isTauri } from "./ipc/api";
@@ -55,22 +51,18 @@ function useFileInputs() {
 }
 
 const views = {
+  home: AssistantView,
   sign: SignView,
-  certificates: CertificatesView,
   verify: VerifyView,
-  history: HistoryView,
-  services: ServicesView,
-  settings: SettingsView,
 };
 
 export default function App() {
   useThemeClass();
   useFileInputs();
   useUsbWatcher();
-  const route = useApp((s) => s.route);
-  const rail = useRail();
+  const workspace = useApp((s) => s.workspaceRoute);
   const info = useQuery({ queryKey: ["app-info"], queryFn: api.appInfo, staleTime: Infinity });
-  const View = views[route];
+  const View = views[workspace];
   return (
     <div className="flex h-full flex-col bg-background">
       <a
@@ -79,23 +71,22 @@ export default function App() {
       >
         Bỏ qua đến nội dung chính
       </a>
-      <TitleBar rail={rail} />
+      <TitleBar />
       {info.data?.fixtureMode && (
         <div role="status" className="border-y border-warning/30 bg-warning-soft px-4 py-1.5 text-center text-sm font-semibold text-warning-soft-foreground">
           TEST FIXTURES ONLY · Chứng thư tổng hợp · Không đọc token hoặc kho chứng thư cá nhân
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <Sidebar rail={rail} />
-        {/* Windows 11 layering: the work surface sits on the shell, rounded only where it meets it. */}
         <main
           id="main"
           tabIndex={-1}
-          className="min-w-0 flex-1 overflow-hidden rounded-tl-xl border-t border-l border-border bg-surface outline-none"
+          className="min-w-0 flex-1 overflow-hidden border-t border-border bg-surface outline-none"
         >
           <View />
         </main>
       </div>
+      <UtilityPanel />
       <CommandPalette />
       <BrowserSignDialog />
       <Toasts />

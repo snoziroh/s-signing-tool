@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type Route = "sign" | "certificates" | "verify" | "history" | "services" | "settings";
+export type WorkspaceRoute = "home" | "sign" | "verify";
+export type Route = WorkspaceRoute | "certificates" | "history" | "services" | "settings";
 /** "system" follows the OS. */
 export type Theme = "system" | "light" | "dark";
 
@@ -14,6 +15,8 @@ export interface Placement {
 
 interface AppState {
   route: Route;
+  /** Auxiliary tools open above this workspace without discarding the document. */
+  workspaceRoute: WorkspaceRoute;
   theme: Theme;
   file: string | null;
   recent: string[];
@@ -45,7 +48,8 @@ interface AppState {
 export const useApp = create<AppState>()(
   persist(
     (set) => ({
-      route: "sign",
+      route: "home",
+      workspaceRoute: "home",
       theme: "system",
       file: null,
       recent: [],
@@ -58,13 +62,17 @@ export const useApp = create<AppState>()(
       output: "",
       paletteOpen: false,
       sidebarCollapsed: false,
-      setRoute: (route) => set({ route }),
+      setRoute: (route) => set((s) => ({
+        route,
+        workspaceRoute: route === "home" || route === "sign" || route === "verify" ? route : s.workspaceRoute,
+      })),
       setTheme: (theme) => set({ theme }),
       openFile: (file) =>
         set((s) => ({
           file,
           placement: null,
-          route: file ? "sign" : s.route,
+          route: file ? "sign" : "home",
+          workspaceRoute: file ? "sign" : "home",
           recent: file ? [file, ...s.recent.filter((r) => r !== file)].slice(0, 6) : s.recent,
         })),
       setZoom: (zoom) => set({ zoom: Math.min(3, Math.max(0.4, Math.round(zoom * 100) / 100)) }),

@@ -1,6 +1,8 @@
 // Release builds on Windows have no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod single_instance;
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Token discovery re-runs this executable to probe each vendor PKCS#11
@@ -15,6 +17,9 @@ fn main() {
     let initial = args
         .into_iter()
         .find(|a| a.to_ascii_lowercase().ends_with(".pdf"));
+    if !single_instance::claim(initial.is_some()) {
+        return;
+    }
     digicore_signing_tool_app_lib::run(initial);
 }
 

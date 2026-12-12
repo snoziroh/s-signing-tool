@@ -342,6 +342,7 @@ pub fn ctsign_sample_sign(state: &SigningState, serial: &str, data: &[u8]) -> Va
             digest: STANDARD.encode(sha2::Sha256::digest(data)),
             signature: None,
         }],
+        pin: None,
     };
     serde_json::to_value(state.sign_hash(request)).unwrap_or(Value::Null)
 }
@@ -414,34 +415,22 @@ pub fn esign(settings: &EsignSettings, live: Option<SocketAddr>) -> Vec<Check> {
     checks
 }
 
-/// Certificates the user can sign with, found without any configuration: the
-/// Windows certificate store (as CTSigningHub) or auto-discovered tokens.
+/// Certificates the user can sign with come only from USB tokens: the check
+/// reports whether any token driver is available.
 fn certificate_source_check() -> Check {
-    #[cfg(windows)]
-    {
+    let modules = crate::token::discovery::modules();
+    if modules.is_empty() {
+        Check::skip(
+            "CHUNG",
+            "Driver USB token",
+            "Không tìm thấy driver token đã cài",
+        )
+    } else {
         Check::new(
             "CHUNG",
-            "Kho chứng thư Windows",
-            crate::certstore::personal()
-                .map(|certs| format!("{} chứng thư có khóa ký", certs.len())),
+            "Driver USB token",
+            Ok(format!("{} driver tự dò được", modules.len())),
         )
-    }
-    #[cfg(not(windows))]
-    {
-        let modules = crate::esign::discovery::modules();
-        if modules.is_empty() {
-            Check::skip(
-                "CHUNG",
-                "Driver USB token",
-                "Không tìm thấy driver token đã cài",
-            )
-        } else {
-            Check::new(
-                "CHUNG",
-                "Driver USB token",
-                Ok(format!("{} driver tự dò được", modules.len())),
-            )
-        }
     }
 }
 
