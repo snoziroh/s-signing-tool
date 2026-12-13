@@ -313,9 +313,9 @@ async fn disabling_api_while_user_is_answering_cancels_the_signing_operation() {
 
 #[tokio::test]
 async fn certificate_wire_shape_and_unimplemented_operations_are_honest() {
-    let state = state();
-    state.api_signing_enabled.store(true, Ordering::SeqCst);
-    let (_, response) = call(state, "GET", "/api/HubClient/GetCert", Value::Null).await;
+    let listing = state();
+    listing.api_signing_enabled.store(true, Ordering::SeqCst);
+    let (_, response) = call(listing, "GET", "/api/HubClient/GetCert", Value::Null).await;
     let cert = &response["data"][0];
     for name in [
         "serinumber",
