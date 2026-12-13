@@ -30,6 +30,8 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
+/// Archive extractions that `ensure_loaded` hands back with the certificate.
+type PreparedExtractions = Arc<Vec<digicore_signing::token::embedded::archive::PreparedExtraction>>;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -295,10 +297,10 @@ pub(crate) fn scan_tokens(state: &AppState) {
             }));
         }
         for cert in &evidence.certificates {
-            if let (Ok(der), Ok(key_id)) = (STANDARD.decode(&cert.der_base64), digicore_signing::token::pkcs11::decode_hex(&cert.id_hex)) {
-                if !key_id.is_empty() {
-                    found.push(TokenCert { module: path.clone(), slot: cert.slot, key_id, der, token: token_info.clone(), stages: Some(stages.clone()) });
-                }
+            if let (Ok(der), Ok(key_id)) = (STANDARD.decode(&cert.der_base64), digicore_signing::token::pkcs11::decode_hex(&cert.id_hex))
+                && !key_id.is_empty()
+            {
+                found.push(TokenCert { module: path.clone(), slot: cert.slot, key_id, der, token: token_info.clone(), stages: Some(stages.clone()) });
             }
         }
     }
@@ -423,7 +425,7 @@ pub(crate) fn ensure_loaded(
     state: &AppState,
     serial: &str,
     pin: Option<&str>,
-) -> CmdResult<(Vec<u8>, Option<Arc<Vec<digicore_signing::token::embedded::archive::PreparedExtraction>>>)> {
+) -> CmdResult<(Vec<u8>, Option<PreparedExtractions>)> {
     let pin = pin.filter(|p| !p.is_empty());
     let loaded = state
         .signing
