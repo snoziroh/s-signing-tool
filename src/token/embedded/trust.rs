@@ -534,6 +534,8 @@ mod tests {
         assert!(!CachePolicy::default().persistent_cache_allowed);
     }
 
+    // The bundled FPT modules are x86 and x64 builds, so only those hosts can load one.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn architecture_and_policy_gate_each_candidate() {
         let candidate = CandidateFile {

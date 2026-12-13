@@ -255,10 +255,16 @@ mod tests {
         assert_eq!(Architecture::X86.label(), "x86");
         assert_eq!(Architecture::X64.label(), "x64");
         assert_eq!(Architecture::Other(0).to_string(), "unknown(0x0000)");
-        assert!(
-            Architecture::X86.matches_running_process()
-                != Architecture::X64.matches_running_process()
-        );
+        // An x86 or x64 process matches exactly one of the two; an Arm64 process neither.
+        if cfg!(any(target_arch = "x86", target_arch = "x86_64")) {
+            assert!(
+                Architecture::X86.matches_running_process()
+                    != Architecture::X64.matches_running_process()
+            );
+        } else {
+            assert!(!Architecture::X86.matches_running_process());
+            assert!(!Architecture::X64.matches_running_process());
+        }
     }
 
     #[test]
