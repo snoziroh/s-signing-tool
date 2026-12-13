@@ -541,7 +541,8 @@ async fn getcert_lists_token_certificates_before_any_signing() {
 async fn getcert_hides_certificates_while_api_signing_is_off() {
     let state = state();
     assert!(!state.api_signing_enabled.load(Ordering::SeqCst));
-    let (status, response) = call(state.clone(), "GET", "/api/HubClient/GetCert", Value::Null).await;
+    let (status, response) =
+        call(state.clone(), "GET", "/api/HubClient/GetCert", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(response, json!({"status":0,"data":null,"message":null}));
 
