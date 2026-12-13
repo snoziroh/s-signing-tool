@@ -11,6 +11,35 @@ pub fn public_key(der: &[u8]) -> Result<RsaPublicKey> {
         .context("Certificate must contain an RSA public key")
 }
 
+pub use crate::crypto::certificate::KeyKind;
+
+/// RSA or which ECDSA curve the certificate's key uses; other keys are refused.
+pub fn key_kind(der: &[u8]) -> Result<KeyKind> {
+    crate::crypto::certificate::key_kind(der).map_err(|e| anyhow::anyhow!(e.to_string()))
+}
+
+/// The uncompressed SEC1 point of an EC certificate key.
+pub fn ec_point(der: &[u8]) -> Result<Vec<u8>> {
+    let (_, cert) = X509Certificate::from_der(der).map_err(|e| anyhow::anyhow!("X.509: {e}"))?;
+    ensure!(
+        key_kind(der)?.is_ec(),
+        "Certificate does not hold an EC key"
+    );
+    Ok(cert.public_key().subject_public_key.data.to_vec())
+}
+
+/// Checks a DER ECDSA signature over a digest against the certificate key.
+pub fn verify_ecdsa(der: &[u8], digest: &[u8], signature_der: &[u8]) -> Result<()> {
+    crate::crypto::certificate::verify_ecdsa_digest(der, digest, signature_der)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))
+}
+
+/// Turns raw r||s into DER (DER input is checked and kept).
+pub fn ecdsa_signature_der(kind: KeyKind, signature: &[u8]) -> Result<Vec<u8>> {
+    crate::crypto::certificate::ecdsa_signature_der(kind, signature)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))
+}
+
 pub fn time_valid(der: &[u8]) -> Result<bool> {
     let (_, cert) = X509Certificate::from_der(der).map_err(|e| anyhow::anyhow!("X.509: {e}"))?;
     Ok(cert.validity().is_valid())
