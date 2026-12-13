@@ -183,7 +183,6 @@ pub fn sign_digest(
     if id.is_empty() {
         return Err("key ID must not be empty".into());
     }
-    let encoded = digest_info_from_digest(digest, algorithm)?;
     let der = certificate_by_id(ctx, slot_id, id)?;
     let summary = certificate::summary(&der)?;
     if summary["fingerprint_sha256"].as_str() != Some(expected_certificate_sha256) {
@@ -192,7 +191,20 @@ pub fn sign_digest(
     if summary["currently_valid"].as_bool() != Some(true) {
         return Err("selected certificate is outside its validity period".into());
     }
-    certificate::rsa_public_key(&der)?;
+    let kind = certificate::key_kind(&der)?;
+    // RSA signs a DER DigestInfo with CKM_RSA_PKCS; ECDSA signs the bare digest
+    // with CKM_ECDSA. Either way the hash was computed by the caller.
+    let (mechanism, mechanism_type, payload) = if kind.is_ec() {
+        hash_length(algorithm, digest)?;
+        (Mechanism::Ecdsa, MechanismType::ECDSA, digest.to_vec())
+    } else {
+        certificate::rsa_public_key(&der)?;
+        (
+            Mechanism::RsaPkcs,
+            MechanismType::RSA_PKCS,
+            digest_info_from_digest(digest, algorithm)?,
+        )
+    };
     let slot = find_slot(ctx, slot_id)?;
     let info = ctx.get_token_info(slot)?;
     if info.user_pin_locked() {
@@ -201,14 +213,14 @@ pub fn sign_digest(
     if info.login_required() && pin.is_none() && !info.protected_authentication_path() {
         return Err(AuthenticationError::PinRequired.into());
     }
-    if !ctx
-        .get_mechanism_list(slot)?
-        .contains(&MechanismType::RSA_PKCS)
-        || !ctx
-            .get_mechanism_info(slot, MechanismType::RSA_PKCS)?
-            .sign()
+    if !ctx.get_mechanism_list(slot)?.contains(&mechanism_type)
+        || !ctx.get_mechanism_info(slot, mechanism_type)?.sign()
     {
-        return Err("token does not support signing a prepared RSA digest".into());
+        return Err(if kind.is_ec() {
+            "token does not support signing a prepared ECDSA digest".into()
+        } else {
+            "token does not support signing a prepared RSA digest".into()
+        });
     }
     let session = ctx.open_ro_session(slot)?;
     if info.login_required() {
@@ -223,7 +235,7 @@ pub fn sign_digest(
             if keys.len() != 1 {
                 return Err("key ID must identify exactly one private key".into());
             }
-            Ok(session.sign(&Mechanism::RsaPkcs, keys[0], &encoded)?)
+            Ok(session.sign(&mechanism, keys[0], &payload)?)
         },
         || {
             if info.login_required() {
@@ -232,8 +244,27 @@ pub fn sign_digest(
             Ok(())
         },
     )?;
+    if kind.is_ec() {
+        // CKM_ECDSA returns raw r||s; callers get DER, as CMS stores it.
+        let signature = certificate::ecdsa_signature_der(kind, &signature)?;
+        certificate::verify_ecdsa_digest(&der, digest, &signature)?;
+        return Ok(signature);
+    }
     certificate::verify_rsa_digest(&der, digest, &signature, algorithm)?;
     Ok(signature)
+}
+
+fn hash_length(algorithm: Algorithm, digest: &[u8]) -> Result<()> {
+    let expected = match algorithm {
+        Algorithm::Sha1Rsa => 20,
+        Algorithm::Sha256Rsa => 32,
+        Algorithm::Sha384Rsa => 48,
+        Algorithm::Sha512Rsa => 64,
+    };
+    if digest.len() != expected {
+        return Err("digest length does not match the selected algorithm".into());
+    }
+    Ok(())
 }
 
 fn with_logout<T>(

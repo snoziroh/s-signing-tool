@@ -1,3 +1,4 @@
+use crate::crypto::certificate::KeyKind;
 use crate::ctsign::{
     certificate,
     model::{CertificateInfo, HashInfo, Response, SignHashRequest},
@@ -23,8 +24,70 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+/// A software ECDSA key from a PKCS#12 or PEM file.
+pub enum EcKey {
+    P256(p256::ecdsa::SigningKey),
+    P384(p384::ecdsa::SigningKey),
+}
+
+impl EcKey {
+    fn from_pkcs8_der(der: &[u8]) -> Option<Self> {
+        use p256::pkcs8::DecodePrivateKey as _;
+        p256::ecdsa::SigningKey::from_pkcs8_der(der)
+            .map(EcKey::P256)
+            .or_else(|_| p384::ecdsa::SigningKey::from_pkcs8_der(der).map(EcKey::P384))
+            .ok()
+    }
+
+    fn from_pkcs8_pem(pem: &str) -> Option<Self> {
+        use p256::pkcs8::DecodePrivateKey as _;
+        p256::ecdsa::SigningKey::from_pkcs8_pem(pem)
+            .map(EcKey::P256)
+            .or_else(|_| p384::ecdsa::SigningKey::from_pkcs8_pem(pem).map(EcKey::P384))
+            .ok()
+    }
+
+    fn kind(&self) -> KeyKind {
+        match self {
+            EcKey::P256(_) => KeyKind::EcP256,
+            EcKey::P384(_) => KeyKind::EcP384,
+        }
+    }
+
+    fn public_sec1(&self) -> Vec<u8> {
+        match self {
+            EcKey::P256(key) => key
+                .verifying_key()
+                .to_encoded_point(false)
+                .as_bytes()
+                .to_vec(),
+            EcKey::P384(key) => key
+                .verifying_key()
+                .to_encoded_point(false)
+                .as_bytes()
+                .to_vec(),
+        }
+    }
+
+    /// DER ECDSA-Sig-Value over a precomputed digest.
+    fn sign_prehash_der(&self, digest: &[u8]) -> Result<Vec<u8>> {
+        use p256::ecdsa::signature::hazmat::PrehashSigner;
+        Ok(match self {
+            EcKey::P256(key) => {
+                let signature: p256::ecdsa::Signature = key.sign_prehash(digest)?;
+                signature.to_der().as_bytes().to_vec()
+            }
+            EcKey::P384(key) => {
+                let signature: p384::ecdsa::Signature = key.sign_prehash(digest)?;
+                signature.to_der().as_bytes().to_vec()
+            }
+        })
+    }
+}
+
 enum Backend {
     Software(Box<RsaPrivateKey>),
+    SoftwareEc(EcKey),
     Token {
         session: Session,
         key: ObjectHandle,
@@ -93,22 +156,52 @@ impl Identity {
         })
     }
 
+    /// An ECDSA identity from a software key (P-256 or P-384).
+    pub fn software_ec(der: Vec<u8>, key: EcKey) -> Result<Self> {
+        let kind = certificate::key_kind(&der)?;
+        ensure!(
+            kind == key.kind(),
+            "Certificate and private key do not match"
+        );
+        ensure!(
+            certificate::ec_point(&der)? == key.public_sec1(),
+            "Certificate and private key do not match"
+        );
+        Ok(Self {
+            info: certificate::describe(&der)?,
+            der,
+            backend: Backend::SoftwareEc(key),
+        })
+    }
+
     pub fn der(&self) -> &[u8] {
         &self.der
     }
 
+    /// RSA or which ECDSA curve this identity signs with.
+    pub fn key_kind(&self) -> Result<KeyKind> {
+        certificate::key_kind(&self.der)
+    }
+
     pub fn source(&self) -> Source {
         match &self.backend {
-            Backend::Software(_) => Source::File,
+            Backend::Software(_) | Backend::SoftwareEc(_) => Source::File,
             Backend::Token { .. } | Backend::WorkerToken { .. } => Source::Token,
         }
     }
 
     /// RSASSA-PKCS1-v1_5 over `data` with the given hash, verified before return.
+    /// Only RSA identities: the PDF and eSigner containers built from this are RSA.
     pub fn sign(&self, data: &[u8], algorithm: Algorithm) -> Result<Vec<u8>> {
+        ensure!(
+            !self.key_kind()?.is_ec(),
+            "Chứng thư ECDSA chỉ ký được qua HubClient/signhash"
+        );
         self.sign_digest(&digest_of(data, algorithm), algorithm)
     }
 
+    /// Signs a SHA-256 digest. RSA returns PKCS#1 v1.5; ECDSA returns a DER
+    /// ECDSA-Sig-Value, the form CMS stores.
     pub fn sign_sha256(&self, digest: &[u8]) -> Result<Vec<u8>> {
         ensure!(
             digest.len() == 32,
@@ -122,9 +215,16 @@ impl Identity {
             certificate::time_valid(&self.der)?,
             "Certificate is outside its validity period"
         );
+        let kind = self.key_kind()?;
         let signature = match &self.backend {
             Backend::Software(key) => {
                 key.sign_with_rng(&mut rsa::rand_core::OsRng, padding(algorithm), digest)?
+            }
+            Backend::SoftwareEc(key) => key.sign_prehash_der(digest)?,
+            Backend::Token { session, key } if kind.is_ec() => {
+                // CKM_ECDSA signs the bare digest and returns raw r||s.
+                let raw = session.sign(&Mechanism::Ecdsa, *key, digest)?;
+                certificate::ecdsa_signature_der(kind, &raw)?
             }
             Backend::Token { session, key } => {
                 let mut digest_info = hex::decode(digest_info_prefix(algorithm))?;
@@ -147,9 +247,14 @@ impl Identity {
                 )
                 .map_err(|error| anyhow::anyhow!(error.to_string()))?,
         };
-        certificate::public_key(&self.der)?
-            .verify(padding(algorithm), digest, &signature)
-            .context("Signature does not verify against selected certificate")?;
+        if kind.is_ec() {
+            certificate::verify_ecdsa(&self.der, digest, &signature)
+                .context("Signature does not verify against selected certificate")?;
+        } else {
+            certificate::public_key(&self.der)?
+                .verify(padding(algorithm), digest, &signature)
+                .context("Signature does not verify against selected certificate")?;
+        }
         Ok(signature)
     }
 }
@@ -248,7 +353,7 @@ impl SigningState {
     pub fn add(&self, additions: Vec<Identity>) -> Result<usize> {
         ensure!(
             !additions.is_empty(),
-            "No RSA private-key/certificate pairs found"
+            "No private-key/certificate pairs found"
         );
         let mut identities = self
             .identities
@@ -376,6 +481,11 @@ impl SigningState {
             };
             ensure!(!request.sig.is_empty(), "Thiếu danh sách vị trí ký (sig)");
             let found = self.with_identity(&request.serinumber, |identity| {
+                // The PDF container written here is RSA; refuse before touching the file.
+                ensure!(
+                    !identity.key_kind()?.is_ec(),
+                    "Chứng thư ECDSA chỉ ký được qua HubClient/signhash"
+                );
                 for sig in &request.sig {
                     let mut sig = sig.clone();
                     let mut text = sig.info.clone().unwrap_or_default();
@@ -437,9 +547,16 @@ pub fn load_pkcs12(path: &Path, password: &str) -> Result<Vec<Identity>> {
     for (_, entry) in store.entries() {
         if let KeyStoreEntry::PrivateKeyChain(chain) = entry {
             let cert = chain.certs().first().context("No leaf certificate")?;
-            let key = RsaPrivateKey::from_pkcs8_der(chain.key().as_der())
-                .context("Only RSA keys match the original SignHash contract")?;
-            result.push(Identity::software(cert.as_der().to_vec(), key)?);
+            let key_der = chain.key().as_der();
+            let identity = match RsaPrivateKey::from_pkcs8_der(key_der) {
+                Ok(key) => Identity::software(cert.as_der().to_vec(), key)?,
+                Err(_) => Identity::software_ec(
+                    cert.as_der().to_vec(),
+                    EcKey::from_pkcs8_der(key_der)
+                        .context("Only RSA and ECDSA P-256/P-384 keys can sign")?,
+                )?,
+            };
+            result.push(identity);
         }
     }
     Ok(result)
@@ -456,10 +573,14 @@ pub fn load_pem(cert_path: &Path, key_path: &Path) -> Result<Vec<Identity>> {
         data
     };
     let key_text = Zeroizing::new(std::fs::read_to_string(key_path)?);
-    let key = RsaPrivateKey::from_pkcs8_pem(&key_text)
+    if let Ok(key) = RsaPrivateKey::from_pkcs8_pem(&key_text)
         .or_else(|_| RsaPrivateKey::from_pkcs1_pem(&key_text))
-        .context("Expected unencrypted RSA PKCS#8 or PKCS#1 PEM key")?;
-    Ok(vec![Identity::software(der, key)?])
+    {
+        return Ok(vec![Identity::software(der, key)?]);
+    }
+    let key = EcKey::from_pkcs8_pem(&key_text)
+        .context("Expected unencrypted RSA (PKCS#8/PKCS#1) or ECDSA P-256/P-384 PKCS#8 PEM key")?;
+    Ok(vec![Identity::software_ec(der, key)?])
 }
 
 pub fn load_token(module: &Path, slot_index: usize, pin: Option<&str>) -> Result<Vec<Identity>> {
@@ -469,12 +590,16 @@ pub fn load_token(module: &Path, slot_index: usize, pin: Option<&str>) -> Result
         .get(slot_index)
         .context("No token at selected slot index")?;
     let mechanisms = pkcs11.get_mechanism_list(slot)?;
+    let can_sign = |mechanism: MechanismType| -> Result<bool> {
+        Ok(mechanisms.contains(&mechanism) && pkcs11.get_mechanism_info(slot, mechanism)?.sign())
+    };
+    let (rsa_ok, ecdsa_ok) = (
+        can_sign(MechanismType::RSA_PKCS)?,
+        can_sign(MechanismType::ECDSA)?,
+    );
     ensure!(
-        mechanisms.contains(&MechanismType::RSA_PKCS)
-            && pkcs11
-                .get_mechanism_info(slot, MechanismType::RSA_PKCS)?
-                .sign(),
-        "Token does not support CKM_RSA_PKCS signing required for the original RSA/SHA-256 contract"
+        rsa_ok || ecdsa_ok,
+        "Token does not support CKM_RSA_PKCS or CKM_ECDSA signing of a prepared digest"
     );
     let token_info = pkcs11.get_token_info(slot)?;
     ensure!(!token_info.user_pin_locked(), "Token PIN bị khóa");
@@ -515,14 +640,16 @@ pub fn load_token(module: &Path, slot_index: usize, pin: Option<&str>) -> Result
         let (Some(id), Some(der)) = (id, der) else {
             continue;
         };
-        if certificate::public_key(&der).is_err() {
-            continue;
-        }
+        let key_type = match certificate::key_kind(&der) {
+            Ok(KeyKind::Rsa) if rsa_ok => KeyType::RSA,
+            Ok(kind) if kind.is_ec() && ecdsa_ok => KeyType::EC,
+            _ => continue,
+        };
         let session = pkcs11.open_ro_session(slot)?;
         let keys = session.find_objects(&[
             Attribute::Class(ObjectClass::PRIVATE_KEY),
             Attribute::Id(id),
-            Attribute::KeyType(KeyType::RSA),
+            Attribute::KeyType(key_type),
         ])?;
         if keys.len() > 1 {
             bail!("Ambiguous private key ID on token");
@@ -591,7 +718,7 @@ pub fn open_token(
                 .as_str()
                 .context("Chứng thư không có dữ liệu")?,
         )?;
-        certificate::public_key(&der)?;
+        certificate::key_kind(&der)?;
         let pin = match login {
             LoginMode::Pin(pin) => Some(Zeroizing::new(pin.to_owned())),
             LoginMode::Skip | LoginMode::ProtectedPath => None,
@@ -652,7 +779,7 @@ pub fn open_token(
             _ => None,
         })
         .context("Chứng thư không có dữ liệu")?;
-    certificate::public_key(&der)?;
+    certificate::key_kind(&der)?;
     let keys = session.find_objects(&[
         Attribute::Class(ObjectClass::PRIVATE_KEY),
         Attribute::Id(key_id.to_vec()),

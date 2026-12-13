@@ -310,7 +310,16 @@ impl WorkerClient {
                 .as_str()
                 .ok_or("missing worker signature")?,
         )?;
-        certificate::verify_rsa_digest(expected_certificate_der, digest, &signature, algorithm)?;
+        if certificate::key_kind(expected_certificate_der)?.is_ec() {
+            certificate::verify_ecdsa_digest(expected_certificate_der, digest, &signature)?;
+        } else {
+            certificate::verify_rsa_digest(
+                expected_certificate_der,
+                digest,
+                &signature,
+                algorithm,
+            )?;
+        }
         Ok(signature)
     }
 }
