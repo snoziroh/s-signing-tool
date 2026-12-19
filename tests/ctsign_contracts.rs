@@ -313,7 +313,9 @@ async fn disabling_api_while_user_is_answering_cancels_the_signing_operation() {
 
 #[tokio::test]
 async fn certificate_wire_shape_and_unimplemented_operations_are_honest() {
-    let (_, response) = call(state(), "GET", "/api/HubClient/GetCert", Value::Null).await;
+    let listing = state();
+    listing.api_signing_enabled.store(true, Ordering::SeqCst);
+    let (_, response) = call(listing, "GET", "/api/HubClient/GetCert", Value::Null).await;
     let cert = &response["data"][0];
     for name in [
         "serinumber",
@@ -526,8 +528,25 @@ async fn getcert_lists_token_certificates_before_any_signing() {
         api_approval: Some(Arc::new(Plugged(vec![info.clone()]))),
         ..Default::default()
     };
+    state.api_signing_enabled.store(true, Ordering::SeqCst);
     let (_, response) = call(state, "GET", "/api/HubClient/GetCert", Value::Null).await;
     assert_eq!(response["status"], 200);
     assert_eq!(response["data"][0]["serinumber"], json!(info.serinumber));
     assert_eq!(response["data"].as_array().unwrap().len(), 1);
+}
+
+/// Any web page can reach the loopback API, so while API signing is off GetCert must
+/// not reveal the user's certificates: it answers exactly like a machine with no token.
+#[tokio::test]
+async fn getcert_hides_certificates_while_api_signing_is_off() {
+    let state = state();
+    assert!(!state.api_signing_enabled.load(Ordering::SeqCst));
+    let (status, response) =
+        call(state.clone(), "GET", "/api/HubClient/GetCert", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response, json!({"status":0,"data":null,"message":null}));
+
+    state.api_signing_enabled.store(true, Ordering::SeqCst);
+    let (_, response) = call(state, "GET", "/api/HubClient/GetCert", Value::Null).await;
+    assert_eq!(response["status"], 200);
 }

@@ -863,8 +863,12 @@ mod tests {
         let text = unresolved_names(&module);
         fs::remove_dir_all(&directory).ok();
         assert!(text.contains("shuttlecsp11_3003.dll"), "{text}");
-        for resolved in ["kernel32.dll", "libeay32.dll", "bkavca.dll"] {
+        for resolved in ["libeay32.dll", "bkavca.dll"] {
             assert!(!text.contains(resolved), "{text}");
+        }
+        // kernel32.dll is resolved from System32, which only Windows has.
+        if cfg!(windows) {
+            assert!(!text.contains("kernel32.dll"), "{text}");
         }
     }
 

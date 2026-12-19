@@ -534,6 +534,8 @@ mod tests {
         assert!(!CachePolicy::default().persistent_cache_allowed);
     }
 
+    // The bundled FPT modules are x86 and x64 builds, so only those hosts can load one.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn architecture_and_policy_gate_each_candidate() {
         let candidate = CandidateFile {
@@ -573,10 +575,13 @@ mod tests {
         ));
         let mut invalid_signature = candidate.clone();
         invalid_signature.signature.status = SignatureStatus::Invalid(-1);
-        assert_eq!(
-            assess_candidate(&invalid_signature),
+        // Authenticode is checked on Windows only, where the module is loaded.
+        let expected = if cfg!(windows) {
             ModuleDecision::SignatureInvalid
-        );
+        } else {
+            ModuleDecision::Allowed
+        };
+        assert_eq!(assess_candidate(&invalid_signature), expected);
         let mut unsigned = candidate;
         unsigned.sha256 = "00".repeat(32);
         assert_eq!(

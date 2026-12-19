@@ -33,6 +33,13 @@ pub(crate) fn epass_atr_candidate(atr: &[u8]) -> bool {
 }
 
 /// No vendor module, APDU, authentication, or persistent card changes.
+/// True when PC/SC itself is not running. Windows stops the Smart Card
+/// service when no reader is attached, and Linux has no pcscd until a reader
+/// appears, so this means that no reader is there.
+pub fn service_unavailable(error: &Error) -> bool {
+    matches!(error, Error::NoService | Error::ServiceStopped)
+}
+
 pub fn discover_devices() -> Result<Vec<Device>, Error> {
     let ctx = Context::establish(Scope::User)?;
     let names = match ctx.list_readers_owned() {

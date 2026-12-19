@@ -250,6 +250,18 @@ async fn dispatch(
         ("info", "getinfocert") => Json(json!("1")).into_response(),
         ("signhash", "version") => Json(json!("3333333333333333")).into_response(),
         ("hubclient", "getcert") => {
+            // Any web page can call this loopback API, so the certificates (names,
+            // tax codes, e-mail addresses) are only listed while the user has
+            // enabled API signing. Otherwise the reply is the contract's own
+            // "no certificate" answer, which reveals neither the token nor the toggle.
+            if !state.api_signing_enabled.load(Ordering::SeqCst) {
+                return Json(Response::<Value> {
+                    status: 0,
+                    data: None,
+                    message: None,
+                })
+                .into_response();
+            }
             // Reading the tokens blocks (PKCS#11), so it runs off the async runtime.
             let listing = state.clone();
             let listed = tokio::task::spawn_blocking(move || listing.listed_certificates())
